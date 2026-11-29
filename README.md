@@ -476,7 +476,7 @@ program linked against one major does not load a library of another major.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
   The `dev` dependency group installs `tensoracle[convert]`, PyTorch, and
   `tensorrt-cu13>=11.2,<12` for the test helpers' TensorRT Python bindings and runtime. The tests use
-  PyTorch to convert the public checkpoint, to compute reference values, and to run
+  PyTorch to test synthetic checkpoint conversion, to compute reference values, and to run
   TensorRT engines on the GPU. The development environment takes PyTorch from the
   PyTorch `cu132` index (CUDA 13.2); the distributed wheel does not depend on PyTorch.
 
@@ -584,10 +584,34 @@ uses only prepared packages (`--no-remote --build=never`) and never exports reci
 Add `--tests` when building the C++ tests. Missing dependencies fail preparation
 with the preparation command and cache settings. Configure with the resulting
 toolchain after activating that directory's `conanbuild.sh`. GPU CTest cases
-have the `gpu` label. The lifecycle case and the C entry's GPU cases
-take the documented ×2 `params_ema` safetensors checkpoint through
-`PIXTREME_CDA_VSR_CHECKPOINT`; the C entry's GPU cases add the residual-unit
-metadata to a temporary copy and keep their engines under the build directory.
+have the `gpu` label. The lifecycle, prepare and C entry GPU cases and the Python
+tests use the same prepared ×2 safetensors checkpoint. It contains one
+`params_ema` weight set and the producer metadata `cda_vsr.scale=2` and
+`cda_vsr.residual_unit=luma-range`. Tests read this file directly without
+converting its weights or adding metadata. The C entry GPU cases keep their
+engines under the build directory.
+
+Before testing, authenticate `gh` for the test asset and run the preparation
+command from `python/`. The command downloads the pinned asset, checks its
+SHA256 (including existing files), and prints its absolute path. A missing or
+changed file fails preparation. Store the checkpoint outside distribution
+contents and pass the printed path through `PIXTREME_CDA_VSR_CHECKPOINT`:
+
+```sh
+checkpoint=$(uv run --no-sync python tests/reference_checkpoint.py --directory ../build/test-checkpoint) || exit 1
+export PIXTREME_CDA_VSR_CHECKPOINT="$checkpoint"
+```
+
+In PowerShell, from `python/`:
+
+```powershell
+$checkpoint = uv run --no-sync python tests/reference_checkpoint.py --directory ../build/test-checkpoint
+if ($LASTEXITCODE -ne 0) { throw "Test checkpoint preparation failed" }
+$env:PIXTREME_CDA_VSR_CHECKPOINT = $checkpoint
+```
+
+Test collection and execution do not download the checkpoint. Tests requiring
+the external input skip with preparation instructions when the variable is unset.
 
 After setting that checkpoint input and selecting the allocated GPU through
 `CUDA_VISIBLE_DEVICES`, run GPU CTest cases serially from `cpp/`:
@@ -596,6 +620,7 @@ After setting that checkpoint input and selecting the allocated GPU through
 LD_LIBRARY_PATH="$TENSORRT_ROOT" ctest --test-dir ../build/cpp --output-on-failure -L gpu -j1
 ```
 
+Python GPU tests use the same `PIXTREME_CDA_VSR_CHECKPOINT` path prepared above.
 Python tests use native helpers for import compatibility, the C++ checkpoint
 inspection, direct access to the module's TensorRT engines, and small GPU test
 networks. Build the helpers before running pytest. Test execution does not
