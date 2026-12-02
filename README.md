@@ -772,13 +772,20 @@ The sdist includes native sources, profiles, lock and license notices.
 `cuda-toolkit`, `tensorrt`, `tensoracle`, `pixtreme` and `pixtreme-infer` recipes and their notices
 into `cpp/conan/bundled/` in the archive. The shared recipe code uses the same MIT
 notice already included as the sdist's `LICENSE`. A small PEP 517 wrapper performs this
-step without needing CMake. For wheel and metadata hooks, the wrapper uses the same
-preparation process, activates the generated build environment and passes Conan's
-CMake, Ninja and toolchain to scikit-build-core. Wheel builds do not modify
+step without needing CMake. The wheel and editable dependency-query hooks temporarily
+set `SKBUILD_WHEEL_CMAKE=false` and delegate to scikit-build-core without installing
+native dependencies. They restore the caller's setting on success and failure.
+Each wheel or editable build hook runs the preparation process once, activates
+the generated build environment and passes Conan's CMake, Ninja and toolchain to
+scikit-build-core. Frontends obtain metadata through the build hooks; the wrapper
+does not expose separate metadata hooks. Wheel builds do not modify
 `cpp/CMakeUserPresets.json`; their generated files stay in the wheel build directory.
 A wheel build from the extracted archive exports these copies, checks every
 revision against the lock, and does not download any recipes or need a Git
-checkout or GitHub authentication. Public SDK and NVIDIA component downloads,
+checkout. Exporting the bundled recipes needs no GitHub authentication; release
+binary restoration uses authenticated `gh`, with the mounted recipe credential
+in a container. The archive includes the
+pinned binary tag, importer commit and accepted baseline files. Public SDK and NVIDIA component downloads,
 ConanCenter dependencies and Python build dependencies still require network
 access. Build release wheels in a manylinux
 environment, inspect them with `auditwheel show` and `readelf -d`, and retain
@@ -801,12 +808,23 @@ library uses the versioned file `libpixtreme_infer_cda_vsr.so.1`; the adjacent
 has RUNPATH `$ORIGIN`, and lists the module library in `NEEDED`. Inspect that entry
 with `readelf -d` and `readelf --dyn-syms`, including in a wheel built from the sdist.
 
-For the GCC 14 manylinux image, set `CDA_VSR_CONAN_PROFILE` to the absolute path
-of `cpp/conan/profiles/linux-gcc-toolset-14`,
-`CDA_VSR_CONAN_ARGS='--build=* --build=~cmake/* --build=~ninja/*'`, and a writable
-`CONAN_HOME` and `CDA_VSR_CONAN_CACHE` in the container environment. Conan is
-installed by the isolated Python build; the image needs no preinstalled Conan,
-CMake or Ninja. Pass these settings using `docker run --env`, for example:
+Build the Linux release image from `tools/release-linux/Dockerfile`. Its base is
+`quay.io/pypa/manylinux_2_28_x86_64@sha256:4131ddd7acb9c6c966af02fe7e71edc51e078c2d41f475966697676430bfa2ae`,
+matching the accepted binary baseline. The Dockerfile installs GitHub CLI 2.96.0
+after checking its SHA-256. Conan is installed by the isolated Python build from
+`[build-system] requires`; CMake and Ninja come from the restored binaries.
+From the repository root, build the image and record its immutable local ID:
+
+```console
+docker build --tag cda-vsr-release-linux --file tools/release-linux/Dockerfile .
+CDA_VSR_BUILD_IMAGE=$(docker image inspect --format '{{.Id}}' cda-vsr-release-linux)
+```
+
+Set `CDA_VSR_CONAN_PROFILE` to the absolute path of
+`cpp/conan/profiles/linux-gcc-toolset-14` and `CDA_VSR_BINARY_BASELINE` to
+`cpp/conan/baselines/linux-manylinux_2_28-gcc14.json`. Give each container job a
+writable `CONAN_HOME` and `CDA_VSR_CONAN_CACHE`. Pass these settings using
+`docker run --env`, without mounting host tool directories:
 
 ```console
 docker run --rm --memory=32g \
@@ -814,26 +832,88 @@ docker run --rm --memory=32g \
   --mount "type=bind,src=$CDA_VSR_HOST_CREDENTIALS,dst=/run/recipe-credentials.json,readonly" \
   --env CDA_VSR_RECIPE_CREDENTIALS=/run/recipe-credentials.json \
   --env CDA_VSR_CONAN_PROFILE=/source/cpp/conan/profiles/linux-gcc-toolset-14 \
-  --env 'CDA_VSR_CONAN_ARGS=--build=* --build=~cmake/* --build=~ninja/*' \
+  --env CDA_VSR_BINARY_BASELINE=/source/cpp/conan/baselines/linux-manylinux_2_28-gcc14.json \
   --env CONAN_HOME=/tmp/conan --env CDA_VSR_CONAN_CACHE=/tmp/conan/packages \
   --env SKBUILD_BUILD_TOOL_ARGS=-j8 --env SKBUILD_BUILD_DIR=/tmp/cda-vsr-build \
   --env CUDA_VISIBLE_DEVICES= --workdir /source/python \
   "$CDA_VSR_BUILD_IMAGE" uv build --wheel
 ```
 
-Here `CDA_VSR_BUILD_IMAGE` is the pinned compiler/Python image, and
+Here `CDA_VSR_BUILD_IMAGE` identifies the derived image, and
 `CDA_VSR_HOST_CREDENTIALS` names the temporary host credential file.
 For a checkout build in a container, create a temporary credential file on the
 host using the organization's authentication and mount it read-only outside the
 source and output directories. Set `CDA_VSR_RECIPE_CREDENTIALS` to its container
-path. Remove the file when the container exits and keep it out of images,
+path. Preparation reads its GitHub asset token and passes `GH_TOKEN` only to the
+importer download and restore processes, with `GH_PROMPT_DISABLED=1` and an empty
+temporary `GH_CONFIG_DIR`. These environment settings do not enter Conan install
+or the wheel build backend. The temporary gh directory is removed on success
+and failure. Host builds use the host's existing gh authentication. Remove the
+mounted credential file when the container exits and keep it out of images,
 archives and logs.
 
-When `CONAN_HOME` is unset and HOME is unwritable, preparation uses a `home/`
-directory beneath the build's Conan output directory.
-`--build=*` packages the prebuilt SDKs without compiling their sources; CUDA
-runtime/CRT comes from the verified NVIDIA redistributables. Third-party libraries
-are built in the image; CMake and Ninja must be available as downloaded binaries.
+For a Windows release wheel, use a clean checkout of the release tag on native
+Windows x86_64 with MSVC 19.44, the Windows SDK, uv, CPython 3.12 and authenticated
+`gh`. Run this batch file from the checkout root, replacing `X.Y.Z` with the tag's
+version and choosing an unused job directory:
+
+```bat
+@echo off
+setlocal
+set "cda_root=%CD%"
+set "cda_work=%cda_root%\build\release-X.Y.Z-windows"
+mkdir "%cda_work%"
+if errorlevel 1 exit /b 1
+set "CUDA_VISIBLE_DEVICES=-1"
+set "CONAN_HOME=%cda_work%\conan"
+set "CDA_VSR_CONAN_CACHE=%cda_work%\packages"
+set "CDA_VSR_CONAN_PROFILE=%cda_root%\cpp\conan\profiles\windows-msvc194"
+set "CDA_VSR_BINARY_BASELINE=%cda_root%\cpp\conan\baselines\windows-msvc194.json"
+set "CDA_VSR_CONAN_ARGS="
+set "CDA_VSR_CONAN_EXECUTABLE="
+set "CDA_VSR_RECIPE_CREDENTIALS="
+set "SETUPTOOLS_SCM_PRETEND_VERSION="
+set "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PIXTREME_INFER_CDA_VSR="
+set "SKBUILD_BUILD_DIR=%cda_work%\wheel-build"
+set "SKBUILD_BUILD_TOOL_ARGS=-j8"
+set "CMAKE_BUILD_PARALLEL_LEVEL=8"
+set "TENSORRT_ROOT="
+cd /d "%cda_root%\python"
+uv build --python 3.12 --wheel --out-dir "%cda_work%\wheel"
+if errorlevel 1 exit /b 1
+endlocal
+```
+
+`CDA_VSR_BINARY_BASELINE` selects release binary restoration. Preparation retrieves
+the standalone importer at the full commit pinned in `cpp/conan/prepare.py` and
+uses its pinned binary Release tag, independently of the recipe Release. The
+Linux baseline file declares the manylinux GCC 14 environment, and the Windows
+file declares the MSVC environment, for both host and build contexts.
+Preparation writes the absolute package storage path into the job home's `global.conf`, makes ConanCenter recipe-only,
+and restores each graph before installing with
+`--build=missing:~cmake/* --build=missing:~ninja/*`. It applies the same process to
+the separate TensorRT import-library graph. CMake and Ninja must be restored;
+missing tool binaries stop installation. The build log records `restored` and
+`misses`; download, integrity, restore or graph-verification failures stop the
+corresponding install.
+
+Use a dedicated Conan home and package storage directory for each job and build
+environment, with no concurrent Conan operations in that home. The importer,
+its `cache restore`, install and build backend use that same home and
+`core.cache:storage_path`. If omitted during release preparation, the directories
+default to `home/` and `packages/` under the Conan output directory. For an
+extracted sdist, select its baseline file and new home, storage and build
+directories, and use the same restore process. Keep the declared version from the
+archive. Development builds without `CDA_VSR_BINARY_BASELINE` and native test
+preparation use the specified home and package storage without invoking the
+binary importer.
+
+For development, when `CONAN_HOME` is unset and HOME is unwritable, preparation
+uses a `home/` directory beneath the build's Conan output directory.
+Missing SDK packages wrap the prebuilt SDKs without compiling their sources;
+CUDA runtime/CRT comes from the verified NVIDIA redistributables. Missing
+third-party libraries are built in the image; CMake and Ninja must be available
+as restored binaries.
 Record both SDK
 versions from the build log and Conan graph, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
