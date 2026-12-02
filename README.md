@@ -44,13 +44,12 @@ This module does not declare a pip TensorRT dependency or a TensorRT extra.
 To use pip-provided TensorRT, install tensoracle's TensorRT extra following
 [tensoracle's installation instructions](https://github.com/sync-dev-org/tensoracle).
 
-The wheel also contains the PEP 561 marker `py.typed` and `_native.pyi`, a stub
-that nanobind generates from the compiled module during the build, so IDEs and
-type checkers see the constructor arguments, methods and properties of `Model`.
+The package includes the PEP 561 marker `py.typed`. Model creation and typing
+are provided by pixtreme-infer's common Python API.
 
 ## Inference
 
-Construct `Model` with a safetensors checkpoint, the computation precision and
+Use `pixtreme.infer.create_model("cda_vsr", options)` with a safetensors checkpoint, the computation precision and
 an exact input size. Construction inspects the checkpoint header without
 initializing CUDA or allocating GPU memory. The immutable `model.contract`
 describes the scale, precision, input size and state footprint;
@@ -58,13 +57,20 @@ describes the scale, precision, input size and state footprint;
 
 ```python
 import pixtreme as px
-from pixtreme.infer.cda_vsr import Model
+import pixtreme.infer.cda_vsr
+from pixtreme.infer import create_model, query_family, query_option_definitions
 
-model = Model(
-    weights="/path/to/checkpoints/best-inference.safetensors",
-    precision="fp16",
-    input_hw=(270, 480),
-    use_cuda_graph=False,
+family = query_family("cda_vsr")
+definitions = query_option_definitions("cda_vsr")
+model = create_model(
+    "cda_vsr",
+    {
+        "weights": "/path/to/checkpoints/best-inference.safetensors",
+        "precision": "fp16",
+        "input_height": "270",
+        "input_width": "480",
+        "use_cuda_graph": "false",
+    },
 )
 stream = px.core.Stream(device=0, non_blocking=True)
 model.prepare(device=0, stream=stream.ptr)
@@ -91,7 +97,7 @@ default stream; it does not select CuPy's current stream.
 
 ## CUDA Graph inference
 
-Set `use_cuda_graph=True` in the same constructor and prepare with an explicit
+Set `"use_cuda_graph": "true"` in the settings and prepare with an explicit
 non-default stream. Core warms up and captures four routes: I and P for each
 direction of the two state buffers. Each route has a dedicated TensorRT execution.
 Preparation restores initial history and consumes no inference request.
@@ -127,7 +133,7 @@ Inference and engine building do not import PyTorch.
 
 ## Checkpoint validation and engines
 
-Pass the checkpoint as `Model(weights=..., precision=..., input_hw=(H, W))`.
+Pass the checkpoint path as the `weights` setting in `create_model("cda_vsr", options)`.
 During preparation, tensoracle opens compatible I and P engines from its cache,
 builds missing engines, and manages the files. The cache follows `XDG_CACHE_HOME`
 (otherwise `~/.cache`) under `tensoracle`. The graph identity includes precision,
@@ -136,7 +142,7 @@ I/P selection happens in the native model; neither engine has a conditional rout
 or an `is_first` input. Inputs, outputs and recurrent state remain float32 in both
 fp32 and fp16 engines.
 
-Checkpoint paths accept strings or `os.PathLike[str]` objects. The format is checked
+Setting values are strings; use `os.fspath(path)` for an `os.PathLike[str]` checkpoint path. The format is checked
 from the file contents, regardless of filename extension. PyTorch checkpoints
 (`torch.save` ZIP and legacy pickle) and engine files are rejected with instructions
 to use the checkpoint producer's export described above. The constructor checks
@@ -194,9 +200,18 @@ engine in the cache.
 To complete the initial build before processing frames, prepare a model and close it:
 
 ```python
-from pixtreme.infer.cda_vsr import Model
+import pixtreme.infer.cda_vsr
+from pixtreme.infer import create_model
 
-model = Model("/path/to/checkpoints/best-inference.safetensors", precision="fp16", input_hw=(270, 480))
+model = create_model(
+    "cda_vsr",
+    {
+        "weights": "/path/to/checkpoints/best-inference.safetensors",
+        "precision": "fp16",
+        "input_height": "270",
+        "input_width": "480",
+    },
+)
 model.prepare(device=0)
 model.close()
 ```
@@ -261,15 +276,14 @@ calls or synchronize the host between requests.
 ## Use from C and C++
 
 The wheel also contains a native SDK under `pixtreme/infer/cda_vsr/`: the shared
-library `lib/libpixtreme_infer_cda_vsr.so.1`, the C header
-`include/pixtreme/infer/cda_vsr.h`, the header-only C++ wrapper
-`include/pixtreme/infer/cda_vsr.hpp` and the CMake package `pixtreme_infer_cda_vsr`
+library `lib/libpixtreme_infer_cda_vsr.so.2`, the entry declaration
+`include/pixtreme/infer/cda_vsr.h` and the CMake package `pixtreme_infer_cda_vsr`
 in `lib/cmake/pixtreme_infer_cda_vsr/`. The package finds the pixtreme-infer and
 tensoracle packages installed in the same environment and supplies their link
 dependencies to consumers. Tensoracle's headers are not required by the public
 C and C++ headers. The shared library locates the
 pixtreme, pixtreme-infer and tensoracle libraries of the installed wheels. The
-Python `Model` is a binding of the same C++ wrapper.
+Python uses the core's common adapter to the same named entry.
 
 ```cmake
 find_package(pixtreme_infer_cda_vsr CONFIG REQUIRED)
@@ -291,68 +305,14 @@ For an individual library file, set `TENSORACLE_TENSORRT_LIBRARY` to its full pa
 instead. An existing `TensorRT::nvinfer` target also supplies that location.
 The module SDK does not include TensorRT.
 
-`pixtreme_infer_cda_vsr_model_create` takes the same values as the Python
-constructor and returns a pixtreme-infer core model handle. Prepare, run, close
-and destroy the model with the core C functions in `pixtreme/infer/core.h`.
-Creation reads only the checkpoint header and does not use CUDA. Invalid values
-and unusable checkpoints return `PIXTREME_INFER_INVALID_ARGUMENT` with the
-diagnostic that the Python constructor reports for the same input.
-Each call below returns `PIXTREME_INFER_SUCCESS` or another status; on failure,
-read `pixtreme_infer_error_message(error)` and release it with
-`pixtreme_infer_error_destroy(error)`.
-
-```c
-#include <pixtreme/infer/cda_vsr.h>
-
-pixtreme_infer_error_t *error = NULL;
-pixtreme_infer_cda_vsr_check_abi(PIXTREME_INFER_CDA_VSR_ABI_MAJOR, PIXTREME_INFER_CDA_VSR_ABI_MINOR, &error);
-
-pixtreme_infer_cda_vsr_model_options_t options = PIXTREME_INFER_CDA_VSR_MODEL_OPTIONS_INIT;
-options.checkpoint = "/path/to/checkpoints/best-inference.safetensors";
-options.precision = "fp16";
-options.input_height = 270;
-options.input_width = 480;
-options.use_cuda_graph = 0;
-pixtreme_infer_model_t *model = NULL;
-pixtreme_infer_cda_vsr_model_create(&options, &model, &error);
-
-pixtreme_infer_prepare_options_t prepare = PIXTREME_INFER_PREPARE_OPTIONS_INIT;
-prepare.device = 0;
-prepare.stream = stream; /* a pixtreme_stream_t; CUDA Graph needs a non-default stream */
-pixtreme_infer_model_prepare(model, &prepare, &error);
-
-/* request.frame is the RGB float32 Frame; request.params names the "mv" (2,H,W) and
- * "residual" (1,H,W) float32 NDArrays; request.reset and request.stream as in Python. */
-pixtreme_frame_t *output = NULL;
-pixtreme_infer_model_run(model, &request, &output, &error);
-
-pixtreme_infer_model_close(model, &error); /* after the stream's work has finished */
-pixtreme_infer_model_destroy(model);
-```
-
-The C++ wrapper throws `pixtreme::infer::Error` and owns the model:
-
-```cpp
-#include <pixtreme/infer/cda_vsr.hpp>
-
-pixtreme::infer::cda_vsr::Model model("/path/to/checkpoints/best-inference.safetensors", "fp16", 270, 480);
-model.prepare(&prepare);
-pixtreme::frame output = model.run(frame, {{"mv", mv}, {"residual", residual}}, stream);
-model.close();
-```
-
-The Frame, NDArray, stream and reset requirements of the Python section above
-apply unchanged. Keep the module library loaded until every model handle is
-destroyed; linking the CMake target does this.
-
 ### Create by module name
 
-With pixtreme-infer 0.24.0 or newer, C and C++ programs can create CDA-VSR by
+With pixtreme-infer 0.32.0 or newer, C and C++ programs can create CDA-VSR by
 the module name `cda_vsr`, using only the core header and linking
 `pixtreme_infer::pixtreme_infer`. Install this module's wheel alongside core.
 The core finds `cda_vsr/lib/libpixtreme_infer_cda_vsr_entry.so` relative to its
 own library and keeps it loaded for the process lifetime. The entry library
-uses the same `libpixtreme_infer_cda_vsr.so.1` as the Python binding.
+loads `libpixtreme_infer_cda_vsr.so.2`, which is also used by Python through core.
 
 ```c
 #include <pixtreme/infer/core.h>
@@ -398,10 +358,10 @@ All option values are strings. This module accepts these keys:
 
 CDA-VSR rejects `int8` and `fp8`. Unknown, duplicate, missing and invalid options
 return `PIXTREME_INFER_INVALID_ARGUMENT`; diagnostics identify the key and do not
-include option values. An incompatible or unreadable checkpoint is reported
-under `weights`. Options are borrowed only for the creation call. Each successful
-call owns an independent model. The existing module-specific C/C++ constructors
-and Python `Model(checkpoint=...)` keep their arguments and diagnostics.
+include option values. Checkpoint failures report their cause: missing or unreadable
+files include the path once; incompatible metadata includes the observed and
+accepted values. Options are borrowed only for the creation call. Each successful
+call owns an independent model.
 
 Preparation, inference and release can run on a thread whose current device
 differs from the model's device. Core selects the model's device during the
@@ -411,9 +371,10 @@ device, and callers finish pending stream work before releasing resources.
 
 ### Query the family and register an embedded module
 
-Core 0.30.0 also exposes the settings definitions without creating a model,
-reading a checkpoint or initializing CUDA. On Windows, import the module's Python
-package before using the module by name:
+Core 0.32.0 also exposes the settings definitions without creating a model,
+reading a checkpoint or initializing CUDA. Before using these Python APIs,
+import `pixtreme.infer.cda_vsr` to initialize its dependencies and, on Windows,
+register the DLL directories:
 
 ```python
 import pixtreme.infer.cda_vsr
@@ -433,7 +394,7 @@ with `pixtreme_infer_option_definitions_destroy`; C++ callers use
 `pixtreme::infer::OptionDefinitions::query_by_name("cda_vsr")`. Both entry routes
 return the same table.
 
-Core 0.24.0 can query the family without creating a model, reading a checkpoint,
+Core 0.32.0 can query the family without creating a model, reading a checkpoint,
 initializing CUDA, creating a context or allocating GPU memory. CDA-VSR's family
 is independent of its settings, so no keys are required for this query. Supplied
 keys still undergo the same name, duplicate, type and range checks as creation;
@@ -472,28 +433,21 @@ pixtreme_infer_status_t status = pixtreme_infer_module_entries_set(entries, 1, &
 
 The module provides this C entry in both library forms. Core accepts the complete
 entry list once per process and retains it until process exit. Include all embedded
-modules in that list. The existing module-specific creation function remains
-available. Each queried family belongs to its caller and is independent of any
+modules in that list. Each queried family belongs to its caller and is independent of any
 model and of other queried families.
 
 ### C ABI version
 
-This module's C ABI has its own version, `PIXTREME_INFER_CDA_VSR_ABI_MAJOR` and
-`PIXTREME_INFER_CDA_VSR_ABI_MINOR` in `cda_vsr.h` (currently 1.1). It is
-independent of the distribution version and of pixtreme-infer's core C ABI.
-`pixtreme_infer_cda_vsr_abi_version` reports the loaded library's version, and
-`pixtreme_infer_cda_vsr_check_abi` returns `PIXTREME_INFER_INCOMPATIBLE_ABI`
-unless the header's major equals the library's major and the header's minor is
-not newer than the library's minor. Call it with the header constants before
-creating models; the C++ wrapper's constructor and
-`pixtreme::infer::cda_vsr::require_abi()` perform the same check. The shared
-library's SONAME carries the major (`libpixtreme_infer_cda_vsr.so.1`), so a
-program linked against one major does not load a library of another major.
+The module's shared ABI major is 2, independent of the distribution version and
+pixtreme-infer's core ABI. The public header declares only the builtin descriptor
+getter. The library filename carries the major (`libpixtreme_infer_cda_vsr.so.2`
+on Linux and `pixtreme_infer_cda_vsr-2.dll` on Windows); the entry library keeps its
+fixed filename. Core checks the module descriptor's core ABI compatibility.
 
 ## Dependencies
 
-- Runtime dependencies are `pixtreme>=2.36.0`, `pixtreme-infer>=0.30.0`, `safetensors>=0.4`,
-  and `tensoracle>=2.7.0`. The host supplies the TensorRT runtime through apt.
+- Runtime dependencies are `pixtreme>=2.40.0`, `pixtreme-infer>=0.32.0`, `safetensors>=0.4`,
+  and `tensoracle>=2.9.1`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
   The `dev` dependency group installs `tensoracle[convert]`, PyTorch, and
@@ -538,30 +492,25 @@ recipe copies and needs no GitHub login.
 
 CUDA runtime/CRT comes from `cuda-toolkit/13.2.2` with `compiler=False`;
 TensorRT headers come from `tensorrt/11.2.1.2` with `headers_only=True`;
-tensoracle's SDK comes from `tensoracle/[>=2.7.0]` with `shared=True`, locked to
-2.7.0. Pixtreme is locked to 2.36.0 and pixtreme-infer to 0.30.0, both with
+tensoracle's SDK comes from `tensoracle/[>=2.9.1]` with `shared=True`, locked to
+2.9.1. Pixtreme is locked to 2.40.0 and pixtreme-infer to 0.32.0, both with
 `shared=True`.
 
 No OS-installed CUDA toolkit or TensorRT SDK is needed. CUDA headers are supplied
 separately from `TensorRT::headers`. The consumer sets `tensorrt/*:headers_only=True`
 for its direct TensorRT requirement. Tensoracle's SDK recipe does not require
-TensorRT; the host supplies its runtime. Nanobind
-comes from a wheel in the build's Python environment. The header-only
+TensorRT; the host supplies its runtime. The test-only helper uses nanobind
+from its Python environment. The header-only
 TensorRT package uses the OSS Apache-2.0 license, whose bytes match the notice in
 `python/licenses/tensorrt-headers.txt`; the wheel does not include TensorRT's
 proprietary runtime.
 
 The isolated wheel build installs `tensorrt-cu13>=11.2,<12` from its build
 requirements. Configuration supplies the isolated environment's TensorRT runtime
-directory to tensoracle's CMake package through `TENSORRT_ROOT`. On Linux, stub generation
-loads the Conan tensoracle library and receives that directory through `LD_LIBRARY_PATH`
-for that command only. A wheel build needs no preinstalled TensorRT runtime on its
+directory to tensoracle's CMake package through `TENSORRT_ROOT`. A wheel build needs no preinstalled TensorRT runtime on its
 host or container. The module's RUNPATH does not include TensorRT, and its wheel
 and SDK do not bundle the TensorRT runtime.
 
-Stub generation inspects the built binding with empty parent packages on its
-import path. It does not import pixtreme's Python extension or load another
-pixtreme library. The generated `_native.pyi` retains `Model` and `BackendError`.
 The development environment uses an installed wheel so that the parent package
 initializers remain owned by pixtreme and pixtreme-infer. After changing source
 or running `uv sync`, repeat the `uv pip install` command above and use
@@ -740,14 +689,13 @@ with `headers_only=False` in a separate graph and supplies it through
 headers-only. The runtime above is a test-host input: `PATH` lets TensorRT locate
 its builder resource DLLs, and the test runner registers its DLL directory for
 Python extension loading. Neither the runtime nor its import library enters this
-module's wheel. The isolated wheel build registers the actual Conan SDK DLL
-directories before generating stubs, without importing dependency wheels.
+module's wheel. The wheel build installs the libraries without loading a Python extension.
 
-Windows wheels install `pixtreme_infer_cda_vsr-1.dll` and the fixed-name
+Windows wheels install `pixtreme_infer_cda_vsr-2.dll` and the fixed-name
 `pixtreme_infer_cda_vsr_entry.dll` in `pixtreme/infer/cda_vsr/bin/`; the import
 library `pixtreme_infer_cda_vsr.lib` and CMake package remain under `lib/`.
 The package initializes pixtreme-infer and tensoracle before registering its own
-`bin/` and importing `_native`. The caller supplies TensorRT's runtime directory.
+`bin/`. The caller supplies TensorRT's runtime directory.
 
 For Windows Python tests, build `tests/native` with the prepared toolchain,
 the Windows Python interpreter and nanobind's CMake directory. The helper derives
@@ -796,14 +744,11 @@ auditwheel repair --plat manylinux_2_28_x86_64 --only-plat --exclude libtensorac
 ```
 
 Use that tag only after the ELF dependencies satisfy its ABI requirements.
-The extension uses `$ORIGIN/lib` for this module's C entry library,
-`$ORIGIN/../lib` for pixtreme-infer,
-`$ORIGIN/../../core/lib` for pixtreme and
-`$ORIGIN/../../../tensoracle/cpp/lib` for tensoracle. The C entry library in
+The module library in
 `lib/` uses `$ORIGIN/../../lib`, `$ORIGIN/../../../core/lib` and
 `$ORIGIN/../../../../tensoracle/cpp/lib` for the same libraries. Libraries supplied by those
 wheels, TensorRT and the NVIDIA driver are not copied into this wheel. Its module
-library uses the versioned file `libpixtreme_infer_cda_vsr.so.1`; the adjacent
+library uses the versioned file `libpixtreme_infer_cda_vsr.so.2`; the adjacent
 `libpixtreme_infer_cda_vsr_entry.so` exports only `pixtreme_infer_module_entry`,
 has RUNPATH `$ORIGIN`, and lists the module library in `NEEDED`. Inspect that entry
 with `readelf -d` and `readelf --dyn-syms`, including in a wheel built from the sdist.
@@ -917,8 +862,8 @@ as restored binaries.
 Record both SDK
 versions from the build log and Conan graph, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
-Before release, install the final wheel with pixtreme 2.36.0, pixtreme-infer
-0.30.0 and tensoracle 2.7.0 (the declared minima), and run the SDK, named-creation and ELF tests.
+Before release, install the final wheel with pixtreme 2.40.0, pixtreme-infer
+0.32.0 and tensoracle 2.9.1 (the declared minima), and run the SDK, named-creation and ELF tests.
 Also build from the sdist alone in a fresh build directory and Conan home, with
 Git discovery disabled, and perform the same wheel checks.
 
@@ -933,8 +878,8 @@ and activate its `conanbuild.sh` before configuring, as described above.
 A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
-The build inputs in `cpp/conanfile.py` are `pixtreme/[>=2.36.0]`,
-`pixtreme-infer/[>=0.30.0]` and `tensoracle/[>=2.7.0]` with `shared=True`, plus
+The build inputs in `cpp/conanfile.py` are `pixtreme/[>=2.40.0]`,
+`pixtreme-infer/[>=0.32.0]` and `tensoracle/[>=2.9.1]` with `shared=True`, plus
 `tensorrt/11.2.1.2` with `tensorrt/*:headers_only=True`. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
 `catch2/3.16.1`. Use a C++17 compiler, CMake 3.26 or newer, Ninja and the Conan CLI
@@ -964,7 +909,7 @@ cmake --install build/sdk --prefix /path/to/sdk-prefix
 
 The native install places the public headers, four CMake package files and the
 two shared libraries under `pixtreme/infer/cda_vsr/`, matching the wheel's SDK.
-The main library's real filename and SONAME are `libpixtreme_infer_cda_vsr.so.1`.
+The main library's real filename and SONAME are `libpixtreme_infer_cda_vsr.so.2`.
 Its RUNPATH is
 `$ORIGIN/../../lib:$ORIGIN/../../../core/lib:$ORIGIN/../../../../tensoracle/cpp/lib`;
 the entry library's RUNPATH is `$ORIGIN`. The SDK does not install an unversioned
@@ -1006,8 +951,7 @@ only provider of this module in the process: do not load another artifact that
 incorporates it, or load this module's shared library in that process. The static
 form provides `pixtreme_infer_module_entry_cda_vsr`; register it with core as
 shown above to query families and create models by name. It has no entry shared
-library or generic `pixtreme_infer_module_entry` function. Direct creation with
-`pixtreme_infer_cda_vsr_model_create` remains available. Use the core C functions
+library or generic `pixtreme_infer_module_entry` function. Use the core C functions
 to prepare, run, close and destroy models. Python wheel builds always use the shared
 form. The public SDK archive and wheel contain only shared libraries; the static
 form is built from source.
@@ -1016,7 +960,7 @@ form is built from source.
 
 Each GitHub Release provides the native SDK alongside the wheel and `SHA256SUMS`.
 `pixtreme-infer-cda-vsr-sdk-X.Y.Z-manylinux_2_28_x86_64.tar.gz` contains the module's
-C header, header-only C++ wrapper, CMake package, `libpixtreme_infer_cda_vsr.so.1`
+C entry declaration, CMake package, `libpixtreme_infer_cda_vsr.so.2`
 and `libpixtreme_infer_cda_vsr_entry.so`, under `pixtreme/infer/cda_vsr/`. These
 files have the same bytes and relative paths as in the release wheel. License
 notices are under `licenses/`; `sdk.json` records the version, platform, C ABI,
@@ -1140,6 +1084,5 @@ through Conan from the public Release archives described above.
 ## License
 
 The module is licensed under the [MIT License](LICENSE). The native wheel also
-contains nanobind (BSD-3-Clause), robin-map (MIT), compiled code from TensorRT
-headers (Apache-2.0), and the CUDA runtime. Their complete license notices are included in
+contains compiled code from TensorRT headers (Apache-2.0) and the CUDA runtime. Their complete license notices are included in
 `dist-info/licenses/`; the wheel declares `MIT AND BSD-3-Clause AND Apache-2.0`.
