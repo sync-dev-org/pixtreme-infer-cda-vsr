@@ -307,7 +307,7 @@ The module SDK does not include TensorRT.
 
 ### Create by module name
 
-With pixtreme-infer 0.32.1 or newer, C and C++ programs can create CDA-VSR by
+With pixtreme-infer 0.32.2 or newer, C and C++ programs can create CDA-VSR by
 the module name `cda_vsr`, using only the core header and linking
 `pixtreme_infer::pixtreme_infer`. Install this module's wheel alongside core.
 The core finds `cda_vsr/lib/libpixtreme_infer_cda_vsr_entry.so` relative to its
@@ -371,7 +371,7 @@ device, and callers finish pending stream work before releasing resources.
 
 ### Query the family and register an embedded module
 
-Core 0.32.1 also exposes the settings definitions without creating a model,
+Core 0.32.2 also exposes the settings definitions without creating a model,
 reading a checkpoint or initializing CUDA. Before using these Python APIs,
 import `pixtreme.infer.cda_vsr` to initialize its dependencies and, on Windows,
 register the DLL directories:
@@ -394,7 +394,7 @@ with `pixtreme_infer_option_definitions_destroy`; C++ callers use
 `pixtreme::infer::OptionDefinitions::query_by_name("cda_vsr")`. Both entry routes
 return the same table.
 
-Core 0.32.1 can query the family without creating a model, reading a checkpoint,
+Core 0.32.2 can query the family without creating a model, reading a checkpoint,
 initializing CUDA, creating a context or allocating GPU memory. CDA-VSR's family
 is independent of its settings, so no keys are required for this query. Supplied
 keys still undergo the same name, duplicate, type and range checks as creation;
@@ -446,7 +446,7 @@ fixed filename. Core checks the module descriptor's core ABI compatibility.
 
 ## Dependencies
 
-- Runtime dependencies are `pixtreme>=2.40.0`, `pixtreme-infer>=0.32.1`, `safetensors>=0.4`,
+- Runtime dependencies are `pixtreme>=2.40.0`, `pixtreme-infer>=0.32.2`, `safetensors>=0.4`,
   and `tensoracle>=2.9.3`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
@@ -475,7 +475,7 @@ uv build --wheel
 The isolated wheel build installs the pinned Conan CLI from the build requirements.
 Before CMake configures the compiler, `cpp/conan/prepare.py` acquires the locked
 `cuda-toolkit`, `tensorrt`, `tensoracle`, `pixtreme` and `pixtreme-infer` recipes
-from the `v1.236.0` archive in the organization's private Conan recipe repository.
+from the `v1.238.0` archive in the organization's private Conan recipe repository.
 A checkout build requires the organization's GitHub authentication. The preparation script
 uses the host's `gh` authentication in a temporary Conan home, removes the
 credential immediately after acquisition, and verifies `SHA256SUMS` and every
@@ -493,7 +493,7 @@ recipe copies and needs no GitHub login.
 CUDA runtime/CRT comes from `cuda-toolkit/13.2.2` with `compiler=False`;
 TensorRT headers come from `tensorrt/11.2.1.2` with `headers_only=True`;
 tensoracle's SDK comes from `tensoracle/[>=2.9.3]` with `shared=True`, locked to
-2.9.3. Pixtreme is locked to 2.40.0 and pixtreme-infer to 0.32.1, both with
+2.9.3. Pixtreme is locked to 2.40.0 and pixtreme-infer to 0.32.2, both with
 `shared=True`.
 
 No OS-installed CUDA toolkit or TensorRT SDK is needed. CUDA headers are supplied
@@ -859,7 +859,7 @@ Record both SDK
 versions from the build log and Conan graph, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
 Before release, install the final wheel with pixtreme 2.40.0, pixtreme-infer
-0.32.1 and tensoracle 2.9.3 (the declared minima), and run the SDK, named-creation and ELF tests.
+0.32.2 and tensoracle 2.9.3 (the declared minima), and run the SDK, named-creation and ELF tests.
 Also build from the sdist alone in a fresh build directory and Conan home, with
 Git discovery disabled, and perform the same wheel checks.
 
@@ -875,7 +875,7 @@ A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
 The build inputs in `cpp/conanfile.py` are `pixtreme/[>=2.40.0]`,
-`pixtreme-infer/[>=0.32.1]` and `tensoracle/[>=2.9.3]` with `shared=True`, plus
+`pixtreme-infer/[>=0.32.2]` and `tensoracle/[>=2.9.3]` with `shared=True`, plus
 `tensorrt/11.2.1.2` with `tensorrt/*:headers_only=True`. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
 `catch2/3.16.1`. Use a C++17 compiler, CMake 3.26 or newer, Ninja and the Conan CLI
