@@ -49,7 +49,7 @@ are provided by pixtreme-infer's common Python API.
 
 ## Inference
 
-Use `pixtreme.infer.create_model("cda_vsr", options)` with a safetensors checkpoint, the computation precision and
+Use `pixtreme.infer.create_model("cda_vsr", options)` with a checkpoint directory, the computation precision and
 an exact input size. Construction inspects the checkpoint header without
 initializing CUDA or allocating GPU memory. The immutable `model.contract`
 describes the scale, precision, input size and state footprint;
@@ -65,7 +65,7 @@ definitions = query_option_definitions("cda_vsr")
 model = create_model(
     "cda_vsr",
     {
-        "weights": "/path/to/checkpoints/best-inference.safetensors",
+        "weights": "/path/to/checkpoints/best-inference",
         "precision": "fp16",
         "input_height": "270",
         "input_width": "480",
@@ -113,9 +113,10 @@ the model unavailable for inference. There is no automatic fallback or recapture
 
 ## Prepare a checkpoint
 
-The module accepts checkpoints in the safetensors format only. Use the checkpoint
-producer's export to create a safetensors file with the header metadata
-`cda_vsr.residual_unit=luma-range`.
+The module accepts a checkpoint directory written by the training producer's export.
+The directory must contain `weights.safetensors` and `manifest.json` with
+`kind` equal to `inference_weights`. The safetensors header must contain
+`cda_vsr.residual_unit=luma-range`. A single safetensors file is not accepted.
 
 Converting a `.pth` file with `tensoracle.convert` only changes the file format;
 the result lacks the required residual-unit metadata and is rejected by this
@@ -127,13 +128,13 @@ those adjustments and can change inference output.
 The checkpoint producer chooses the weights for inference. Supply exactly one
 weight set, under any common prefix or with no prefix; a file containing both
 `params` and `params_ema` is rejected. Preserve all producer-written metadata if
-copying an exported weight set to a separate safetensors file.
+copying the exported checkpoint directory.
 
 Inference and engine building do not import PyTorch.
 
 ## Checkpoint validation and engines
 
-Pass the checkpoint path as the `weights` setting in `create_model("cda_vsr", options)`.
+Pass the checkpoint directory path as the `weights` setting in `create_model("cda_vsr", options)`.
 During preparation, tensoracle opens compatible I and P engines from its cache,
 builds missing engines, and manages the files. The cache follows `XDG_CACHE_HOME`
 (otherwise `~/.cache`) under `tensoracle`. The graph identity includes precision,
@@ -143,16 +144,22 @@ or an `is_first` input. Inputs, outputs and recurrent state remain float32 in bo
 fp32 and fp16 engines.
 
 Setting values are strings; use `os.fspath(path)` for an `os.PathLike[str]` checkpoint path. The format is checked
-from the file contents, regardless of filename extension. PyTorch checkpoints
-(`torch.save` ZIP and legacy pickle) and engine files are rejected with instructions
+from the contents of the two required files. PyTorch data
+(`torch.save` ZIP and legacy pickle) and engine data in `weights.safetensors` are rejected with instructions
 to use the checkpoint producer's export described above. The constructor checks
-that the safetensors header is readable; it never imports PyTorch or TensorRT,
+that the manifest and safetensors header are readable; it never imports PyTorch or TensorRT,
 allocates device memory, builds an engine, or writes
 to the cache. It identifies weight sets by the common prefix before the documented
 tensor names; names without a prefix form an unnamed set. Even a partially present
 set counts. If there are multiple sets or none, construction and preparation report the discovered
 names and request a checkpoint containing exactly one inference set, before reading
 tensor values or creating a cached engine.
+
+The manifest's `scale` must match the scale determined by the tensor shapes.
+When header metadata `cda_vsr.scale` is present, its integer value must also
+match; its absence alone is accepted. Contradictions report the scale field
+and the differing values. Manifest colors, normalization and clipping are
+producer declarations; they have no matching CDA-VSR header fields.
 
 The safetensors header metadata (`__metadata__`) must contain
 `cda_vsr.residual_unit=luma-range`, recording the residual unit used during training.
@@ -206,7 +213,7 @@ from pixtreme.infer import create_model
 model = create_model(
     "cda_vsr",
     {
-        "weights": "/path/to/checkpoints/best-inference.safetensors",
+        "weights": "/path/to/checkpoints/best-inference",
         "precision": "fp16",
         "input_height": "270",
         "input_width": "480",
@@ -312,7 +319,7 @@ The module SDK does not include TensorRT.
 
 ### Create by module name
 
-With pixtreme-infer 0.33.1 or newer, C and C++ programs can create CDA-VSR by
+With pixtreme-infer 0.35.0 or newer, C and C++ programs can create CDA-VSR by
 the module name `cda_vsr`, using only the core header and linking
 `pixtreme_infer::pixtreme_infer`. Install this module's wheel alongside core.
 The core finds `cda_vsr/lib/libpixtreme_infer_cda_vsr_entry.so` relative to its
@@ -326,7 +333,7 @@ pixtreme_infer_option_t weights = PIXTREME_INFER_OPTION_INIT;
 pixtreme_infer_option_t precision = PIXTREME_INFER_OPTION_INIT;
 pixtreme_infer_option_t height = PIXTREME_INFER_OPTION_INIT;
 pixtreme_infer_option_t width = PIXTREME_INFER_OPTION_INIT;
-weights.name = "weights"; weights.value = "/path/to/checkpoints/best-inference.safetensors";
+weights.name = "weights"; weights.value = "/path/to/checkpoints/best-inference";
 precision.name = "precision"; precision.value = "fp16";
 height.name = "input_height"; height.value = "270";
 width.name = "input_width"; width.value = "480";
@@ -345,7 +352,7 @@ pixtreme_infer_status_t status = pixtreme_infer_model_create_by_name(
 const pixtreme::device device("cuda", 0);
 const pixtreme::stream stream(device);
 auto model = pixtreme::infer::Model::create_by_name("cda_vsr", {
-    {"weights", "/path/to/checkpoints/best-inference.safetensors"},
+    {"weights", "/path/to/checkpoints/best-inference"},
     {"precision", "fp16"}, {"input_height", "270"}, {"input_width", "480"},
     {"use_cuda_graph", "true"}});
 pixtreme_infer_prepare_options_t prepare = PIXTREME_INFER_PREPARE_OPTIONS_INIT;
@@ -371,7 +378,7 @@ All option values are strings. This module accepts these keys:
 
 | Key | Accepted value | Required/default |
 | --- | --- | --- |
-| `weights` | Nonempty path to a compatible CDA-VSR safetensors checkpoint; relative paths use the process working directory | Required |
+| `weights` | Nonempty path to a CDA-VSR checkpoint directory containing `weights.safetensors` and `manifest.json`; relative paths use the process working directory | Required |
 | `precision` | `fp32` or `fp16` | Required |
 | `input_height` | Positive decimal integer representable by `int64_t` | Required |
 | `input_width` | Positive decimal integer representable by `int64_t` | Required |
@@ -392,7 +399,7 @@ device, and callers finish pending stream work before releasing resources.
 
 ### Query the family and register an embedded module
 
-Core 0.33.1 also exposes the settings definitions without creating a model,
+Core 0.35.0 also exposes the settings definitions without creating a model,
 reading a checkpoint or initializing CUDA. Before using these Python APIs,
 import `pixtreme.infer.cda_vsr` to initialize its dependencies and, on Windows,
 register the DLL directories:
@@ -415,7 +422,7 @@ with `pixtreme_infer_option_definitions_destroy`; C++ callers use
 `pixtreme::infer::OptionDefinitions::query_by_name("cda_vsr")`. Both entry routes
 return the same table.
 
-Core 0.33.1 can query the family without creating a model, reading a checkpoint,
+Core 0.35.0 can query the family without creating a model, reading a checkpoint,
 initializing CUDA, creating a context or allocating GPU memory. CDA-VSR's family
 is independent of its settings, so no keys are required for this query. Supplied
 keys still undergo the same name, duplicate, type and range checks as creation;
@@ -470,7 +477,7 @@ consumers with the headers and libraries of these same majors.
 
 ## Dependencies
 
-- Runtime dependencies are `pixtreme>=3.2.1`, `pixtreme-infer>=0.33.1` and
+- Runtime dependencies are `pixtreme>=3.2.1`, `pixtreme-infer>=0.35.0` and
   `tensoracle>=2.9.3`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
@@ -500,7 +507,7 @@ uv build --wheel
 The isolated wheel build installs the pinned Conan CLI from the build requirements.
 Before CMake configures the compiler, `cpp/conan/prepare.py` acquires the locked
 `cuda-toolkit`, `tensorrt`, `tensoracle`, `pixtreme` and `pixtreme-infer` recipes
-from the `v1.248.0` archive in the organization's private Conan recipe repository.
+from the `v1.252.0` archive in the organization's private Conan recipe repository.
 A checkout build requires the organization's GitHub authentication. The preparation script
 uses the host's `gh` authentication in a temporary Conan home, removes the
 credential immediately after acquisition, and verifies `SHA256SUMS` and every
@@ -518,7 +525,7 @@ recipe copies and needs no GitHub login.
 CUDA runtime/CRT comes from `cuda-toolkit/13.2.2` with `compiler=False`;
 TensorRT headers come from `tensorrt/11.2.1.2` with `headers_only=True`;
 tensoracle's SDK comes from `tensoracle/[>=2.9.3]` with `shared=True`, locked to
-2.9.3. Pixtreme is locked to 3.2.1 and pixtreme-infer to 0.33.1, both with
+2.9.3. Pixtreme is locked to 3.2.1 and pixtreme-infer to 0.35.0, both with
 `shared=True`.
 
 No OS-installed CUDA toolkit or TensorRT SDK is needed. CUDA headers are supplied
@@ -577,15 +584,15 @@ Add `--tests` when building the C++ tests. Missing dependencies fail preparation
 with the preparation command and cache settings. Configure with the resulting
 toolchain after activating that directory's `conanbuild.sh`. GPU CTest cases
 have the `gpu` label. The lifecycle, prepare and C entry GPU cases and the Python
-tests use the same prepared ×2 safetensors checkpoint. It contains one
+tests use the same prepared ×2 checkpoint directory. It contains one
 `params_ema` weight set and the producer metadata `cda_vsr.scale=2` and
-`cda_vsr.residual_unit=luma-range`. Tests read this file directly without
+`cda_vsr.residual_unit=luma-range`. Tests read the producer files directly without
 converting its weights or adding metadata. The C entry GPU cases keep their
 engines under the build directory.
 
 Before testing, authenticate `gh` for the test asset and run the preparation
-command from `python/`. The command downloads the pinned asset, checks its
-SHA256 (including existing files), and prints its absolute path. A missing or
+command from `python/`. The command downloads both pinned assets from `test-checkpoint-r2`, checks their
+SHA256 values (including existing files), and prints the absolute directory path. A missing or
 changed file fails preparation. Store the checkpoint outside distribution
 contents and pass the printed path through `PIXTREME_CDA_VSR_CHECKPOINT`:
 
@@ -884,7 +891,7 @@ Record both SDK
 versions from the build log and Conan graph, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
 Before release, install the final wheel with pixtreme 3.2.1, pixtreme-infer
-0.33.1 and tensoracle 2.9.3 (the declared minima), and run the SDK, named-creation and ELF tests.
+0.35.0 and tensoracle 2.9.3 (the declared minima), and run the SDK, named-creation and ELF tests.
 Also build from the sdist alone in a fresh build directory and Conan home, with
 Git discovery disabled, and perform the same wheel checks.
 
@@ -900,7 +907,7 @@ A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
 The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.2.1]`,
-`pixtreme-infer/[>=0.33.1]` and `tensoracle/[>=2.9.3]` with `shared=True`, plus
+`pixtreme-infer/[>=0.35.0]` and `tensoracle/[>=2.9.3]` with `shared=True`, plus
 `tensorrt/11.2.1.2` with `tensorrt/*:headers_only=True`. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
 `catch2/3.16.1`. Use a C++17 compiler, CMake 3.26 or newer, Ninja and the Conan CLI
