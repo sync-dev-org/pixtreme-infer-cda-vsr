@@ -319,7 +319,7 @@ The module SDK does not include TensorRT.
 
 ### Create by module name
 
-With pixtreme-infer 0.35.0 or newer, C and C++ programs can create CDA-VSR by
+With pixtreme-infer 0.36.1 or newer, C and C++ programs can create CDA-VSR by
 the module name `cda_vsr`, using only the core header and linking
 `pixtreme_infer::pixtreme_infer`. Install this module's wheel alongside core.
 The core finds `cda_vsr/lib/libpixtreme_infer_cda_vsr_entry.so` relative to its
@@ -399,7 +399,7 @@ device, and callers finish pending stream work before releasing resources.
 
 ### Query the family and register an embedded module
 
-Core 0.35.0 also exposes the settings definitions without creating a model,
+Core also exposes the settings definitions without creating a model,
 reading a checkpoint or initializing CUDA. Before using these Python APIs,
 import `pixtreme.infer.cda_vsr` to initialize its dependencies and, on Windows,
 register the DLL directories:
@@ -422,7 +422,7 @@ with `pixtreme_infer_option_definitions_destroy`; C++ callers use
 `pixtreme::infer::OptionDefinitions::query_by_name("cda_vsr")`. Both entry routes
 return the same table.
 
-Core 0.35.0 can query the family without creating a model, reading a checkpoint,
+Core can query the family without creating a model, reading a checkpoint,
 initializing CUDA, creating a context or allocating GPU memory. CDA-VSR's family
 is independent of its settings, so no keys are required for this query. Supplied
 keys still undergo the same name, duplicate, type and range checks as creation;
@@ -477,7 +477,7 @@ consumers with the headers and libraries of these same majors.
 
 ## Dependencies
 
-- Runtime dependencies are `pixtreme>=3.2.1`, `pixtreme-infer>=0.35.0` and
+- Runtime dependencies are `pixtreme>=3.8.0`, `pixtreme-infer>=0.36.1` and
   `tensoracle>=2.9.3`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
@@ -496,26 +496,40 @@ Python project in `python/`. Run Python development commands from `python/`:
 ```console
 cd python
 uv sync --group dev --no-install-project
-uv pip install --no-deps --reinstall-package pixtreme-infer-cda-vsr .
+ASHIBA_REMOTE_BINARIES=1 uv pip install --no-deps --reinstall-package pixtreme-infer-cda-vsr .
 uv lock --check
 uv run --no-sync python -m pytest
 uv run --no-sync ruff check . && uv run --no-sync ruff format --check .
 uv run --no-sync mypy
-uv build --wheel
+ASHIBA_REMOTE_BINARIES=1 uv build --wheel
 ```
 
-The isolated wheel build installs the pinned Conan CLI from the build requirements.
-Before CMake configures the compiler, `cpp/conan/prepare.py` acquires the locked
-`cuda-toolkit`, `tensorrt`, `tensoracle`, `pixtreme` and `pixtreme-infer` recipes
-from the `v1.252.0` archive in the organization's private Conan recipe repository.
-A checkout build requires the organization's GitHub authentication. The preparation script
-uses the host's `gh` authentication in a temporary Conan home, removes the
-credential immediately after acquisition, and verifies `SHA256SUMS` and every
-recipe revision against `cpp/conan.lock` before installing dependencies. CMake and
-Ninja are also Conan dependencies: `cpp/conan/profiles/tools` declares their
-versions once for the consumer and dependencies in both host and build contexts.
+[ashiba](https://github.com/sync-dev-org/ashiba) prepares the native dependencies
+before CMake configures the compiler. `[tool.ashiba]` in `python/pyproject.toml`
+declares the Conan consumer, lock, platform profiles, recipe archive and release
+binaries. ashiba's build hooks (`build-backend = "ashiba.build"`) and the
+`ashiba prepare` command read the same settings. The isolated wheel build installs
+ashiba and the Conan CLI from their exact versions in the build requirements.
+
+The locked `cuda-toolkit`, `tensorrt`, `tensoracle`, `pixtreme` and `pixtreme-infer`
+recipes come from the `v1.257.0` archive in the organization's private Conan recipe
+repository. When a locked recipe is absent from the Conan cache, a checkout build
+requires the organization's GitHub authentication: ashiba uses the host's `gh` login
+in a temporary directory and removes the credential after the download. It checks
+the archive against the declared SHA-256 and every exported recipe revision against
+`cpp/conan.lock` before installing dependencies. A mismatch stops the build before
+CMake runs. Queries for build requirements and package metadata prepare nothing, so
+`uv lock` and `uv sync --no-install-project` need neither Conan nor GitHub authentication.
+
+CMake and Ninja are also Conan dependencies: `cpp/conan/profiles/tools` declares their
+versions once for the consumer and dependencies. Each compiler profile includes it
+and serves both the host and build contexts.
 The profile excludes CMake and Ninja themselves to avoid circular tool requirements.
 The lock records CMake 3.31.12 and Ninja 1.13.2 and their recipe revisions.
+Set `ASHIBA_REMOTE_BINARIES=1` for development builds that use ConanCenter binaries.
+In this mode, ashiba builds CMake or Ninja from source if its binary is absent
+from both the cache and the remote. With remote binaries disabled, development
+preparation stops before installation if the cache lacks either tool binary.
 `CMakeDeps`, `CMakeToolchain` and `VirtualBuildEnv` generate dependency files,
 presets and `conanbuild.sh` (`conanbuild.bat` on Windows). Neither CMake project installs dependencies.
 The SDK recipes unpack prebuilt shared libraries from public GitHub Releases;
@@ -523,17 +537,18 @@ they do not compile upstream sources. A wheel build from the sdist uses bundled
 recipe copies and needs no GitHub login.
 
 CUDA runtime/CRT comes from `cuda-toolkit/13.2.2` with `compiler=False`;
-TensorRT headers come from `tensorrt/11.2.1.2` with `headers_only=True`;
+TensorRT comes from `tensorrt/11.2.1.2`, with `headers_only=True` on Linux and
+`headers_only=False` on Windows, where MSVC also links its import library;
 tensoracle's SDK comes from `tensoracle/[>=2.9.3]` with `shared=True`, locked to
-2.9.3. Pixtreme is locked to 3.2.1 and pixtreme-infer to 0.35.0, both with
+2.9.3. Pixtreme is locked to 3.8.0 and pixtreme-infer to 0.36.1, both with
 `shared=True`.
 
 No OS-installed CUDA toolkit or TensorRT SDK is needed. CUDA headers are supplied
-separately from `TensorRT::headers`. The consumer sets `tensorrt/*:headers_only=True`
-for its direct TensorRT requirement. Tensoracle's SDK recipe does not require
+separately from `TensorRT::headers`. The consumer keeps TensorRT out of Conan's run
+environment on both platforms. Tensoracle's SDK recipe does not require
 TensorRT; the host supplies its runtime. The test-only helper uses nanobind
-from its Python environment. The header-only
-TensorRT package uses the OSS Apache-2.0 license, whose bytes match the notice in
+from its Python environment. TensorRT's
+headers use the OSS Apache-2.0 license, whose bytes match the notice in
 `python/licenses/tensorrt-headers.txt`; the wheel does not include TensorRT's
 proprietary runtime.
 
@@ -567,7 +582,7 @@ uv tool install "$(.venv/bin/python -c 'import tomllib; print(next(r for r in to
 CDA_TENSORRT_RUNTIME=$(.venv/bin/python -c 'from importlib.metadata import distribution; print(distribution("tensorrt-cu13-libs").locate_file("tensorrt_libs").resolve())')
 export TENSORRT_ROOT="$CDA_TENSORRT_RUNTIME"
 cd ..
-python/.venv/bin/python cpp/conan/prepare-tests.py --output build/cpp
+python/.venv/bin/ashiba prepare python/pyproject.toml --purpose cpp --remote-binaries
 . ./build/cpp/conanbuild.sh
 cd cpp
 cmake --preset conan-release -DTENSORRT_ROOT="$TENSORRT_ROOT"
@@ -576,12 +591,15 @@ LD_LIBRARY_PATH="$TENSORRT_ROOT" ctest --test-dir ../build/cpp --output-on-failu
 cd ../python
 ```
 
-The preparation command installs all three locked SDKs, CUDA, TensorRT headers and
-Catch2 and build-tool packages. Run preparation once before tests. For a separate
-native test build directory, `python cpp/conan/prepare.py --offline --output <directory>`
+The preparation command installs all three locked SDKs, CUDA, TensorRT headers,
+Catch2 and the build tools, and writes the presets in `cpp/CMakeUserPresets.json`.
+The `wheel`, `cpp` and `test` purposes share the Conan home `build/conan/home` and the
+package storage `build/conan/packages`, with separate output directories. Run the `cpp`
+or `test` preparation once before tests. For a separate native test build directory,
+`ashiba prepare python/pyproject.toml --purpose test --offline --output <absolute directory>`
 uses only prepared packages (`--no-remote --build=never`) and never exports recipes.
-Add `--tests` when building the C++ tests. Missing dependencies fail preparation
-with the preparation command and cache settings. Configure with the resulting
+Python tests prepare their native builds the same way. Missing packages fail the test
+with the preparation command and cache locations. Configure with the resulting
 toolchain after activating that directory's `conanbuild.sh`. GPU CTest cases
 have the `gpu` label. The lifecycle, prepare and C entry GPU cases and the Python
 tests use the same prepared ×2 checkpoint directory. It contains one
@@ -628,9 +646,9 @@ package, which require CMake and C and C++ compilers. It also builds and install
 the module's standalone native SDK in `tests/test_native_install.py`; these tests
 require CMake, Ninja, Conan, a C++ compiler and `readelf` from binutils. Tests skip
 with instructions when their required tools are unavailable. Before running the
-native SDK tests, prepare the Conan packages with `cpp/conan/prepare-tests.py`
+native SDK tests, prepare the Conan packages with the `cpp` or `test` purpose
 as shown above. These tests use only prepared packages; missing packages fail
-configuration with the preparation command.
+them with the preparation command.
 
 Build the native helpers as follows:
 
@@ -638,7 +656,7 @@ Build the native helpers as follows:
 uv venv ../build/native-tools
 uv pip install --python ../build/native-tools/bin/python 'nanobind>=2.4'
 CDA_NANOBIND=$(../build/native-tools/bin/python -m nanobind --cmake_dir)
-.venv/bin/python ../cpp/conan/prepare.py --offline --output ../build/python-tests/conan
+.venv/bin/ashiba prepare pyproject.toml --purpose test --offline --output "$PWD/../build/python-tests/conan"
 . ../build/python-tests/conan/conanbuild.sh
 cmake -S tests/native -B ../build/python-tests -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$PWD/../build/python-tests/conan/conan_toolchain.cmake" \
@@ -654,17 +672,24 @@ and check both import orders without a GPU. The import tests and the checkpoint
 inspection tests skip with a build instruction when the helpers are absent. The
 helpers are excluded from the wheel.
 
-The default Conan profile is `cpp/conan/profiles/linux-gcc-toolset-13` on Linux and
+The default Conan profile is `cpp/conan/profiles/linux-gcc-toolset-14` on Linux and
 `cpp/conan/profiles/windows-msvc194` on native Windows x86_64 (Visual Studio 2022,
-MSVC 19.44, dynamic release CRT). Set the environment
-variable `CDA_VSR_CONAN_PROFILE` to select a matching compiler profile for both Conan
-contexts. Preparation overlays the common `tools` profile in both contexts.
-Set `CDA_VSR_CONAN_CACHE` to an absolute path to select `core.cache:storage_path`.
-These are preparation inputs, not CMake cache variables. `CDA_VSR_CONAN_ARGS`
-accepts additional Conan install arguments separated by spaces or semicolons;
-development defaults to `--build=missing`. Use the same profile, package storage
-and `CONAN_HOME` for preparation and tests. `CDA_VSR_CONAN_EXECUTABLE` can select
-the Conan CLI explicitly; its version must match `[build-system].requires`.
+MSVC 19.44, dynamic release CRT). ashiba selects the profile for the running platform.
+Environment variables, or the matching `ashiba prepare` arguments, override the settings:
+
+| Variable | Value |
+| --- | --- |
+| `ASHIBA_HOST_PROFILE`, `ASHIBA_BUILD_PROFILE` | Compiler profile for each Conan context; pass the same file to both |
+| `ASHIBA_CONAN_HOME` | Conan home; `CONAN_HOME` does not change the configured home |
+| `ASHIBA_PACKAGE_STORAGE` | Conan package storage |
+| `ASHIBA_OUTPUT` | Generated toolchain, activation scripts and `install-graph.json` |
+| `ASHIBA_REMOTE_BINARIES` | `1` to use ConanCenter binaries in development, `0` otherwise |
+| `ASHIBA_MODE`, `ASHIBA_STAGE`, `ASHIBA_BASELINE` | Release inputs, described below |
+
+Use absolute paths; ashiba resolves relative paths from `python/`. These are
+preparation inputs, not CMake cache variables. Use the same profiles, home and package
+storage for preparation and tests. The Conan CLI on `PATH` must have the version
+declared in `[build-system].requires`.
 For Python builds, pass settings through [scikit-build-core's environment
 variables](https://scikit-build-core.readthedocs.io/en/stable/configuration/index.html)
 on the build command. `SKBUILD_CMAKE_DEFINE` takes semicolon-separated
@@ -674,8 +699,9 @@ For example, from `python/`:
 ```console
 SKBUILD_BUILD_DIR="$PWD/../build/wheel" \
 SKBUILD_BUILD_TOOL_ARGS=-j8 \
-CDA_VSR_CONAN_PROFILE="$PWD/../cpp/conan/profiles/linux-gcc-toolset-13" \
-CDA_VSR_CONAN_CACHE="$PWD/../build/conan-packages" \
+ASHIBA_HOST_PROFILE="$PWD/../cpp/conan/profiles/linux-gcc-toolset-14" \
+ASHIBA_BUILD_PROFILE="$PWD/../cpp/conan/profiles/linux-gcc-toolset-14" \
+ASHIBA_PACKAGE_STORAGE="$PWD/../build/conan/packages" \
 uv build --wheel
 
 SKBUILD_BUILD_TOOL_ARGS=-j8 uv pip install --no-deps --reinstall-package pixtreme-infer-cda-vsr .
@@ -694,7 +720,7 @@ from the repository root. In a batch file, stop after each failed command as sho
 set CUDA_VISIBLE_DEVICES=-1
 set TENSORRT_ROOT=%CD%\python\.venv\Lib\site-packages\tensorrt_libs
 set PATH=%TENSORRT_ROOT%;%PATH%
-python\.venv\Scripts\python.exe cpp\conan\prepare-tests.py --output build\cpp
+python\.venv\Scripts\ashiba.exe prepare python\pyproject.toml --purpose cpp --remote-binaries
 if errorlevel 1 exit /b 1
 call build\cpp\conanbuild.bat
 if errorlevel 1 exit /b 1
@@ -711,10 +737,9 @@ uv build --wheel --python .venv\Scripts\python.exe
 if errorlevel 1 exit /b 1
 ```
 
-Preparation also obtains `nvinfer_11.lib` from the **same locked** TensorRT recipe
-with `headers_only=False` in a separate graph and supplies it through
-`TENSORACLE_TENSORRT_LIBRARY`. The consumer's direct TensorRT requirement remains
-headers-only. The runtime above is a test-host input: `PATH` lets TensorRT locate
+On Windows the consumer's TensorRT package also provides `nvinfer_11.lib`, and its
+`TensorRT::headers` target is an alias of `TensorRT::nvinfer`. The tests do not copy or
+register the DLLs of that package. The runtime above is a test-host input: `PATH` lets TensorRT locate
 its builder resource DLLs, and the test runner registers its DLL directory for
 Python extension loading. Neither the runtime nor its import library enters this
 module's wheel. The wheel build installs the libraries without loading a Python extension.
@@ -744,24 +769,17 @@ check detects an entry that directly requires tensoracle despite its `$ORIGIN`
 RUNPATH. The installed CMake target still supplies tensoracle to SDK consumers.
 
 The sdist includes native sources, profiles, lock and license notices.
-`uv build --sdist` uses the same acquisition and export checks to copy the locked
-`cuda-toolkit`, `tensorrt`, `tensoracle`, `pixtreme` and `pixtreme-infer` recipes and their notices
-into `cpp/conan/bundled/` in the archive. The shared recipe code uses the same MIT
-notice already included as the sdist's `LICENSE`. A small PEP 517 wrapper performs this
-step without needing CMake. The wheel and editable dependency-query hooks temporarily
-set `SKBUILD_WHEEL_CMAKE=false` and delegate to scikit-build-core without installing
-native dependencies. They restore the caller's setting on success and failure.
-Each wheel or editable build hook runs the preparation process once, activates
-the generated build environment and passes Conan's CMake, Ninja and toolchain to
-scikit-build-core. Frontends obtain metadata through the build hooks; the wrapper
-does not expose separate metadata hooks. Wheel builds do not modify
-`cpp/CMakeUserPresets.json`; their generated files stay in the wheel build directory.
-A wheel build from the extracted archive exports these copies, checks every
+`uv build --sdist` uses the same acquisition and export checks to add the locked
+`cuda-toolkit`, `tensorrt`, `tensoracle`, `pixtreme` and `pixtreme-infer` recipes
+under `ashiba-recipes/` in the archive. Each exported recipe includes its own MIT
+notice as `CONAN-RECIPES-LICENSE`. Creating an sdist needs no CMake. Each wheel or
+editable build prepares its dependencies once and passes Conan's CMake, Ninja and
+toolchain to scikit-build-core. Wheel builds do not modify `cpp/CMakeUserPresets.json`.
+A wheel build from the extracted archive exports the bundled recipes, checks every
 revision against the lock, and does not download any recipes or need a Git
 checkout. Exporting the bundled recipes needs no GitHub authentication; release
-binary restoration uses authenticated `gh`, with the mounted recipe credential
-in a container. The archive includes the
-pinned binary tag, importer commit and accepted baseline files. Public SDK and NVIDIA component downloads,
+binary restoration uses the host's authenticated `gh`. The archive includes the
+pinned binary tag, catalog SHA-256, importer commit and accepted baseline files. Public SDK and NVIDIA component downloads,
 ConanCenter dependencies and Python build dependencies still require network
 access. Build release wheels in a manylinux
 environment, inspect them with `auditwheel show` and `readelf -d`, and retain
@@ -783,47 +801,45 @@ with `readelf -d` and `readelf --dyn-syms`, including in a wheel built from the 
 
 Build the Linux release image from `tools/release-linux/Dockerfile`. Its base is
 `quay.io/pypa/manylinux_2_28_x86_64@sha256:4131ddd7acb9c6c966af02fe7e71edc51e078c2d41f475966697676430bfa2ae`,
-matching the accepted binary baseline. The Dockerfile installs GitHub CLI 2.96.0
-after checking its SHA-256. Conan is installed by the isolated Python build from
-`[build-system] requires`; CMake and Ninja come from the restored binaries.
-From the repository root, build the image and record its immutable local ID:
+matching the accepted binary baseline. The Dockerfile adds only environment variables.
+The build runs in two stages, so the container needs neither `gh` nor a token: the host
+acquires the recipes and release binaries, then the container installs the dependencies
+and builds the wheel. The host needs authenticated `gh` and the ashiba and Conan versions
+from `[build-system] requires`, for example through `uv tool install`. In the container,
+the isolated Python build installs both tools; CMake and Ninja come from the restored
+binaries. Set `job` to an unused absolute directory and run from the repository root:
 
-```console
-docker build --tag cda-vsr-release-linux --file tools/release-linux/Dockerfile .
-CDA_VSR_BUILD_IMAGE=$(docker image inspect --format '{{.Id}}' cda-vsr-release-linux)
+```bash
+(
+    set -eu
+    source=$PWD
+    job=/absolute/path/to/new-job-directory
+    mkdir "$job"
+    docker build --tag cda-vsr-release-linux --file tools/release-linux/Dockerfile .
+    CDA_VSR_BUILD_IMAGE=$(docker image inspect --format '{{.Id}}' cda-vsr-release-linux)
+    export ASHIBA_MODE=release
+    export ASHIBA_HOST_PROFILE="$source/cpp/conan/profiles/linux-gcc-toolset-14"
+    export ASHIBA_BUILD_PROFILE="$ASHIBA_HOST_PROFILE"
+    export ASHIBA_BASELINE="$source/cpp/conan/baselines/linux-manylinux_2_28-gcc14.json"
+    export ASHIBA_CONAN_HOME="$job/home" ASHIBA_PACKAGE_STORAGE="$job/packages"
+    ashiba prepare python/pyproject.toml --purpose wheel --stage fetch --output "$job/fetch"
+    docker run --rm --memory=32g --user "$(id -u):$(id -g)" \
+        --mount "type=bind,src=$source,dst=$source,readonly" \
+        --mount "type=bind,src=$job,dst=$job" \
+        --env ASHIBA_MODE --env ASHIBA_HOST_PROFILE --env ASHIBA_BUILD_PROFILE --env ASHIBA_BASELINE \
+        --env ASHIBA_CONAN_HOME --env ASHIBA_PACKAGE_STORAGE \
+        --env ASHIBA_STAGE=install --env ASHIBA_OUTPUT="$job/install" \
+        --env HOME=/tmp --env UV_CACHE_DIR=/tmp/uv-cache \
+        --env SKBUILD_BUILD_TOOL_ARGS=-j8 --env SKBUILD_BUILD_DIR="$job/wheel-build" \
+        --env CUDA_VISIBLE_DEVICES= --workdir "$source/python" \
+        "$CDA_VSR_BUILD_IMAGE" uv build --wheel --out-dir "$job/dist"
+)
 ```
 
-Set `CDA_VSR_CONAN_PROFILE` to the absolute path of
-`cpp/conan/profiles/linux-gcc-toolset-14` and `CDA_VSR_BINARY_BASELINE` to
-`cpp/conan/baselines/linux-manylinux_2_28-gcc14.json`. Give each container job a
-writable `CONAN_HOME` and `CDA_VSR_CONAN_CACHE`. Pass these settings using
-`docker run --env`, without mounting host tool directories:
-
-```console
-docker run --rm --memory=32g \
-  --mount "type=bind,src=$PWD,dst=/source" \
-  --mount "type=bind,src=$CDA_VSR_HOST_CREDENTIALS,dst=/run/recipe-credentials.json,readonly" \
-  --env CDA_VSR_RECIPE_CREDENTIALS=/run/recipe-credentials.json \
-  --env CDA_VSR_CONAN_PROFILE=/source/cpp/conan/profiles/linux-gcc-toolset-14 \
-  --env CDA_VSR_BINARY_BASELINE=/source/cpp/conan/baselines/linux-manylinux_2_28-gcc14.json \
-  --env CONAN_HOME=/tmp/conan --env CDA_VSR_CONAN_CACHE=/tmp/conan/packages \
-  --env SKBUILD_BUILD_TOOL_ARGS=-j8 --env SKBUILD_BUILD_DIR=/tmp/cda-vsr-build \
-  --env CUDA_VISIBLE_DEVICES= --workdir /source/python \
-  "$CDA_VSR_BUILD_IMAGE" uv build --wheel
-```
-
-Here `CDA_VSR_BUILD_IMAGE` identifies the derived image, and
-`CDA_VSR_HOST_CREDENTIALS` names the temporary host credential file.
-For a checkout build in a container, create a temporary credential file on the
-host using the organization's authentication and mount it read-only outside the
-source and output directories. Set `CDA_VSR_RECIPE_CREDENTIALS` to its container
-path. Preparation reads its GitHub asset token and passes `GH_TOKEN` only to the
-importer download and restore processes, with `GH_PROMPT_DISABLED=1` and an empty
-temporary `GH_CONFIG_DIR`. These environment settings do not enter Conan install
-or the wheel build backend. The temporary gh directory is removed on success
-and failure. Host builds use the host's existing gh authentication. Remove the
-mounted credential file when the container exits and keep it out of images,
-archives and logs.
+Both stages must use the same purpose, profiles, baseline, home and package storage,
+and the container mounts the home and storage at the same absolute paths. A linked Git
+worktree also needs its common Git directory mounted at the same path. The wheel is in
+`$job/dist`.
 
 For a Windows release wheel, use a clean checkout of the release tag on native
 Windows x86_64 with MSVC 19.44, the Windows SDK, uv, CPython 3.12 and authenticated
@@ -838,13 +854,15 @@ set "cda_work=%cda_root%\build\release-X.Y.Z-windows"
 mkdir "%cda_work%"
 if errorlevel 1 exit /b 1
 set "CUDA_VISIBLE_DEVICES=-1"
-set "CONAN_HOME=%cda_work%\conan"
-set "CDA_VSR_CONAN_CACHE=%cda_work%\packages"
-set "CDA_VSR_CONAN_PROFILE=%cda_root%\cpp\conan\profiles\windows-msvc194"
-set "CDA_VSR_BINARY_BASELINE=%cda_root%\cpp\conan\baselines\windows-msvc194.json"
-set "CDA_VSR_CONAN_ARGS="
-set "CDA_VSR_CONAN_EXECUTABLE="
-set "CDA_VSR_RECIPE_CREDENTIALS="
+set "ASHIBA_MODE=release"
+set "ASHIBA_STAGE=all"
+set "ASHIBA_REMOTE_BINARIES=0"
+set "ASHIBA_CONAN_HOME=%cda_work%\conan"
+set "ASHIBA_PACKAGE_STORAGE=%cda_work%\packages"
+set "ASHIBA_OUTPUT=%cda_work%\conan-output"
+set "ASHIBA_HOST_PROFILE=%cda_root%\cpp\conan\profiles\windows-msvc194"
+set "ASHIBA_BUILD_PROFILE=%cda_root%\cpp\conan\profiles\windows-msvc194"
+set "ASHIBA_BASELINE=%cda_root%\cpp\conan\baselines\windows-msvc194.json"
 set "SETUPTOOLS_SCM_PRETEND_VERSION="
 set "SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PIXTREME_INFER_CDA_VSR="
 set "SKBUILD_BUILD_DIR=%cda_work%\wheel-build"
@@ -857,43 +875,37 @@ if errorlevel 1 exit /b 1
 endlocal
 ```
 
-`CDA_VSR_BINARY_BASELINE` selects release binary restoration. Preparation retrieves
-the standalone importer at the full commit pinned in `cpp/conan/prepare.py` and
-uses its pinned binary Release tag, independently of the recipe Release. The
+`ASHIBA_MODE=release` selects release binary restoration and requires `ASHIBA_BASELINE`.
+`[tool.ashiba.binaries]` pins the binary Release tag, its catalog's SHA-256 and the
+importer commit, independently of the recipe Release. The
 Linux baseline file declares the manylinux GCC 14 environment, and the Windows
 file declares the MSVC environment, for both host and build contexts.
-Preparation writes the absolute package storage path into the job home's `global.conf`, makes ConanCenter recipe-only,
-and restores each graph before installing with
-`--build=missing:~cmake/* --build=missing:~ninja/*`. It applies the same process to
-the separate TensorRT import-library graph. CMake and Ninja must be restored;
-missing tool binaries stop installation. The build log records `restored` and
-`misses`; download, integrity, restore or graph-verification failures stop the
-corresponding install.
+ashiba writes the absolute package storage path into the job home's `global.conf`, makes ConanCenter recipe-only,
+verifies the catalog and restores the graph. Before running `conan install --build=missing`,
+ashiba checks that the cache holds both CMake and Ninja binaries. A missing tool
+binary stops release preparation. The preparation output records `restored` and
+`misses` in `restore.json` and the installed graph in `install-graph.json`. Download,
+integrity, restore or graph-verification failures stop the build before installation.
 
 Use a dedicated Conan home and package storage directory for each job and build
 environment, with no concurrent Conan operations in that home. The importer,
 its `cache restore`, install and build backend use that same home and
-`core.cache:storage_path`. If omitted during release preparation, the directories
-default to `home/` and `packages/` under the Conan output directory. For an
-extracted sdist, select its baseline file and new home, storage and build
-directories, and use the same restore process. Keep the declared version from the
-archive. Development builds without `CDA_VSR_BINARY_BASELINE` and native test
-preparation use the specified home and package storage without invoking the
-binary importer.
+`core.cache:storage_path`. For an
+extracted sdist, select its baseline file and new home, storage, output and build
+directories, and use the same restore process. Development builds and native test
+preparation select no baseline and do not invoke the binary importer.
 
-For development, when `CONAN_HOME` is unset and HOME is unwritable, preparation
-uses a `home/` directory beneath the build's Conan output directory.
 Missing SDK packages wrap the prebuilt SDKs without compiling their sources;
 CUDA runtime/CRT comes from the verified NVIDIA redistributables. Missing
-third-party libraries are built in the image; CMake and Ninja must be available
-as restored binaries.
+third-party libraries are built in the selected build environment.
 Record both SDK
-versions from the build log and Conan graph, together with the wheel's runtime
+versions from `install-graph.json`, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
-Before release, install the final wheel with pixtreme 3.2.1, pixtreme-infer
-0.35.0 and tensoracle 2.9.3 (the declared minima), and run the SDK, named-creation and ELF tests.
-Also build from the sdist alone in a fresh build directory and Conan home, with
-Git discovery disabled, and perform the same wheel checks.
+Before release, install the final wheel with pixtreme 3.8.0, pixtreme-infer
+0.36.1 and tensoracle 2.9.3 (the declared minima), and run the SDK, named-creation and ELF tests.
+Also build from the sdist alone in a fresh build directory and Conan home, extracted
+outside any Git checkout, and perform the same wheel checks. The wheel's version must
+match the sdist.
 
 ## C and C++ SDK through Conan
 
@@ -901,17 +913,18 @@ Git discovery disabled, and perform the same wheel checks.
 
 The CMake entry point is `cpp/`. A caller can supply a Conan-generated
 `CMakeToolchain` and `CMakeDeps` configuration. CMake uses that toolchain as supplied
-and never invokes Conan. For a development checkout, run `cpp/conan/prepare.py`
-and activate its `conanbuild.sh` before configuring, as described above.
+and never invokes Conan. For a development checkout, run `ashiba prepare` with the
+`cpp` purpose and activate its `conanbuild.sh` before configuring, as described above.
 A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
-The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.2.1]`,
-`pixtreme-infer/[>=0.35.0]` and `tensoracle/[>=2.9.3]` with `shared=True`, plus
-`tensorrt/11.2.1.2` with `tensorrt/*:headers_only=True`. The build tool requirement
+The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.8.0]`,
+`pixtreme-infer/[>=0.36.1]` and `tensoracle/[>=2.9.3]` with `shared=True`, plus
+`tensorrt/11.2.1.2` with `headers_only=True` on Linux and `False` on Windows. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
-`catch2/3.16.1`. Use a C++17 compiler, CMake 3.26 or newer, Ninja and the Conan CLI
-version declared in `python/pyproject.toml`. Compiling and installing the native
+`catch2/3.16.1`. Builds use C++20 with GCC 14 on Linux and Visual Studio 2022
+(MSVC 19.44) on Windows. Use CMake 3.26 or newer, Ninja and the Conan CLI version
+declared in `python/pyproject.toml`. Compiling and installing the native
 SDK requires neither Python bindings nor a GPU.
 
 Pass these CMake cache values when configuring a source build:
