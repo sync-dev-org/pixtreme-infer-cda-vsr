@@ -477,7 +477,7 @@ consumers with the headers and libraries of these same majors.
 
 ## Dependencies
 
-- Runtime dependencies are `pixtreme>=3.8.0`, `pixtreme-infer>=0.36.1` and
+- Runtime dependencies are `pixtreme>=3.8.1`, `pixtreme-infer>=0.36.1` and
   `tensoracle>=2.9.3`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
@@ -512,7 +512,7 @@ binaries. ashiba's build hooks (`build-backend = "ashiba.build"`) and the
 ashiba and the Conan CLI from their exact versions in the build requirements.
 
 The locked `cuda-toolkit`, `tensorrt`, `tensoracle`, `pixtreme` and `pixtreme-infer`
-recipes come from the `v1.257.0` archive in the organization's private Conan recipe
+recipes come from the `v1.259.0` archive in the organization's private Conan recipe
 repository. When a locked recipe is absent from the Conan cache, a checkout build
 requires the organization's GitHub authentication: ashiba uses the host's `gh` login
 in a temporary directory and removes the credential after the download. It checks
@@ -540,7 +540,7 @@ CUDA runtime/CRT comes from `cuda-toolkit/13.2.2` with `compiler=False`;
 TensorRT comes from `tensorrt/11.2.1.2`, with `headers_only=True` on Linux and
 `headers_only=False` on Windows, where MSVC also links its import library;
 tensoracle's SDK comes from `tensoracle/[>=2.9.3]` with `shared=True`, locked to
-2.9.3. Pixtreme is locked to 3.8.0 and pixtreme-infer to 0.36.1, both with
+2.9.3. Pixtreme is locked to 3.8.1 and pixtreme-infer to 0.36.1, both with
 `shared=True`.
 
 No OS-installed CUDA toolkit or TensorRT SDK is needed. CUDA headers are supplied
@@ -901,7 +901,7 @@ third-party libraries are built in the selected build environment.
 Record both SDK
 versions from `install-graph.json`, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
-Before release, install the final wheel with pixtreme 3.8.0, pixtreme-infer
+Before release, install the final wheel with pixtreme 3.8.1, pixtreme-infer
 0.36.1 and tensoracle 2.9.3 (the declared minima), and run the SDK, named-creation and ELF tests.
 Also build from the sdist alone in a fresh build directory and Conan home, extracted
 outside any Git checkout, and perform the same wheel checks. The wheel's version must
@@ -918,7 +918,7 @@ and never invokes Conan. For a development checkout, run `ashiba prepare` with t
 A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
-The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.8.0]`,
+The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.8.1]`,
 `pixtreme-infer/[>=0.36.1]` and `tensoracle/[>=2.9.3]` with `shared=True`, plus
 `tensorrt/11.2.1.2` with `headers_only=True` on Linux and `False` on Windows. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
