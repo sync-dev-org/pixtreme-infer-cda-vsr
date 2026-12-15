@@ -38,7 +38,8 @@ uv add pixtreme-infer-cda-vsr
 
 The Linux wheel includes the compiled module; installation and inference do not
 require a compiler or a TensorRT SDK. Engine construction and execution use
-tensoracle's separately installed native library.
+tensoracle 3's separately installed TensorRT adapter. The first preparation
+after upgrading builds engines in the v3 cache.
 
 This module does not declare a pip TensorRT dependency or a TensorRT extra.
 To use pip-provided TensorRT, install tensoracle's TensorRT extra following
@@ -137,7 +138,7 @@ Inference and engine building do not import PyTorch.
 Pass the checkpoint directory path as the `weights` setting in `create_model("cda_vsr", options)`.
 During preparation, tensoracle opens compatible I and P engines from its cache,
 builds missing engines, and manages the files. The cache follows `XDG_CACHE_HOME`
-(otherwise `~/.cache`) under `tensoracle`. The graph identity includes precision,
+(otherwise `~/.cache`) under `tensoracle/v3`. The graph identity includes precision,
 I/P route and residual gate. Each combination has a separate cache entry.
 I/P selection happens in the native model; neither engine has a conditional route
 or an `is_first` input. Inputs, outputs and recurrent state remain float32 in both
@@ -290,12 +291,12 @@ calls or synchronize the host between requests.
 The wheel also contains a native SDK under `pixtreme/infer/cda_vsr/`: the shared
 library `lib/libpixtreme_infer_cda_vsr.so.3`, the entry declaration
 `include/pixtreme/infer/cda_vsr.h` and the CMake package `pixtreme_infer_cda_vsr`
-in `lib/cmake/pixtreme_infer_cda_vsr/`. The package finds the pixtreme-infer and
-tensoracle packages installed in the same environment and supplies their link
-dependencies to consumers. Tensoracle's headers are not required by the public
-C and C++ headers. The shared library locates the
-pixtreme, pixtreme-infer and tensoracle libraries of the installed wheels. The
-Python uses the core's common adapter to the same named entry.
+in `lib/cmake/pixtreme_infer_cda_vsr/`. The package finds pixtreme-infer and the
+tensoracle 3 CMake SDK. Set `tensoracle_DIR` to the directory containing the
+Conan SDK's `tensoracleConfig.cmake` when using that SDK directly. Tensoracle's
+headers are only needed when building the module. At runtime, the shared
+library locates the pixtreme, pixtreme-infer and both tensoracle libraries from
+the installed wheels. Python uses the core's common adapter to the same named entry.
 
 ```cmake
 find_package(pixtreme_infer_cda_vsr CONFIG REQUIRED)
@@ -306,6 +307,7 @@ target_link_libraries(app PRIVATE pixtreme_infer_cda_vsr::pixtreme_infer_cda_vsr
 ```console
 SITE=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 cmake -S . -B build \
+  -Dtensoracle_DIR=/path/to/tensoracle/cpp/lib/cmake/tensoracle \
   -Dpixtreme_infer_cda_vsr_DIR="$SITE/pixtreme/infer/cda_vsr/lib/cmake/pixtreme_infer_cda_vsr"
 ```
 
@@ -478,7 +480,7 @@ consumers with the headers and libraries of these same majors.
 ## Dependencies
 
 - Runtime dependencies are `pixtreme>=3.9.0`, `pixtreme-infer>=0.37.0` and
-  `tensoracle>=2.9.3`. The host supplies the TensorRT runtime through apt.
+  `tensoracle>=3.1.0`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
   The `dev` dependency group installs `tensoracle[convert]`, PyTorch, and
@@ -539,8 +541,9 @@ recipe copies and needs no GitHub login.
 CUDA runtime/CRT comes from `cuda-toolkit/13.2.2` with `compiler=False`;
 TensorRT comes from `tensorrt/11.2.1.2`, with `headers_only=True` on Linux and
 `headers_only=False` on Windows, where MSVC also links its import library;
-tensoracle's SDK comes from `tensoracle/[>=2.9.3]` with `shared=True`, locked to
-2.9.3. Pixtreme is locked to 3.9.0 and pixtreme-infer to 0.37.0, both with
+tensoracle's SDK comes from `tensoracle/[>=3.1.0]` with `shared=True`, locked to
+3.1.0. It supplies `tensoracle::tensoracle` and `tensoracle::tensorrt`. Pixtreme
+is locked to 3.9.0 and pixtreme-infer to 0.37.0, both with
 `shared=True`.
 
 No OS-installed CUDA toolkit or TensorRT SDK is needed. CUDA headers are supplied
@@ -553,8 +556,9 @@ headers use the OSS Apache-2.0 license, whose bytes match the notice in
 proprietary runtime.
 
 The isolated wheel build installs `tensorrt-cu13>=11.2,<12` from its build
-requirements. Configuration supplies the isolated environment's TensorRT runtime
-directory to tensoracle's CMake package through `TENSORRT_ROOT`. A wheel build needs no preinstalled TensorRT runtime on its
+requirements. On Linux, configuration uses `TENSORRT_ROOT` to find the isolated
+environment's TensorRT runtime and resolve the adapter's indirect dependency
+with `-rpath-link`. A wheel build needs no preinstalled TensorRT runtime on its
 host or container. The module's RUNPATH does not include TensorRT, and its wheel
 and SDK do not bundle the TensorRT runtime.
 
@@ -747,7 +751,7 @@ module's wheel. The wheel build installs the libraries without loading a Python 
 Windows wheels install `pixtreme_infer_cda_vsr-3.dll` and the fixed-name
 `pixtreme_infer_cda_vsr_entry.dll` in `pixtreme/infer/cda_vsr/bin/`; the import
 library `pixtreme_infer_cda_vsr.lib` and CMake package remain under `lib/`.
-The package initializes pixtreme-infer and tensoracle before registering its own
+The package initializes pixtreme-infer and `tensoracle.tensorrt` before registering its own
 `bin/`. The caller supplies TensorRT's runtime directory.
 
 For Windows Python tests, build `tests/native` with the prepared toolchain,
@@ -786,7 +790,7 @@ environment, inspect them with `auditwheel show` and `readelf -d`, and retain
 pixtreme, pixtreme-infer and tensoracle as external wheel dependencies when applying the platform tag:
 
 ```console
-auditwheel repair --plat manylinux_2_28_x86_64 --only-plat --exclude libtensoracle.so.2 --exclude libpixtreme_infer.so.4 --exclude libpixtreme.so.3 --wheel-dir checked dist/*.whl
+auditwheel repair --plat manylinux_2_28_x86_64 --only-plat --exclude libtensoracle.so.3 --exclude libtensoracle_tensorrt.so.3 --exclude libpixtreme_infer.so.4 --exclude libpixtreme.so.3 --wheel-dir checked dist/*.whl
 ```
 
 Use that tag only after the ELF dependencies satisfy its ABI requirements.
@@ -898,11 +902,11 @@ preparation select no baseline and do not invoke the binary importer.
 Missing SDK packages wrap the prebuilt SDKs without compiling their sources;
 CUDA runtime/CRT comes from the verified NVIDIA redistributables. Missing
 third-party libraries are built in the selected build environment.
-Record both SDK
+Record the three SDK
 versions from `install-graph.json`, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
 Before release, install the final wheel with pixtreme 3.9.0, pixtreme-infer
-0.37.0 and tensoracle 2.9.3 (the declared minima), and run the SDK, named-creation and ELF tests.
+0.37.0 and tensoracle 3.1.0 (the declared minima), and run the SDK, named-creation and ELF tests.
 Also build from the sdist alone in a fresh build directory and Conan home, extracted
 outside any Git checkout, and perform the same wheel checks. The wheel's version must
 match the sdist.
@@ -919,7 +923,7 @@ A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
 The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.9.0]`,
-`pixtreme-infer/[>=0.37.0]` and `tensoracle/[>=2.9.3]` with `shared=True`, plus
+`pixtreme-infer/[>=0.37.0]` and `tensoracle/[>=3.1.0]` with `shared=True`, plus
 `tensorrt/11.2.1.2` with `headers_only=True` on Linux and `False` on Windows. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
 `catch2/3.16.1`. Builds use C++20 with GCC 14 on Linux and Visual Studio 2022
@@ -1111,7 +1115,7 @@ This check uses the four SDKs resolved by Conan and a host-supplied TensorRT
 runtime. A C11 consumer opens the explicit host `libnvinfer.so.11` with
 `dlopen(RTLD_NOW | RTLD_GLOBAL)` before creating the module, without Python or
 Conan's run environment. Verify that TensorRT comes from that host path and that
-pixtreme, core, tensoracle, the module and its entry come from the moved prefix.
+pixtreme, core, both tensoracle libraries, the module and its entry come from the moved prefix.
 The explicit TensorRT load is part of the check; it does not define a production
 host's TensorRT discovery mechanism.
 
