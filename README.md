@@ -137,9 +137,14 @@ Inference and engine building do not import PyTorch.
 
 Pass the checkpoint directory path as the `weights` setting in `create_model("cda_vsr", options)`.
 During preparation, tensoracle opens compatible I and P engines from its cache,
-builds missing engines, and manages the files. The cache follows `XDG_CACHE_HOME`
+builds missing engines, and manages the files. If a saved engine is corrupt or its
+recorded conditions differ from the request, preparation rebuilds the engine and
+replaces the file. Engines whose inputs or outputs differ from the module
+declarations are rejected. The cache follows `XDG_CACHE_HOME`
 (otherwise `~/.cache`) under `tensoracle/v3`. The graph identity includes precision,
 I/P route and residual gate. Each combination has a separate cache entry.
+The revised graph identities exclude engines saved with tensoracle 3.1.0 or earlier;
+preparing each configuration builds its engines once after upgrading.
 I/P selection happens in the native model; neither engine has a conditional route
 or an `is_first` input. Inputs, outputs and recurrent state remain float32 in both
 fp32 and fp16 engines.
@@ -480,7 +485,7 @@ consumers with the headers and libraries of these same majors.
 ## Dependencies
 
 - Runtime dependencies are `pixtreme>=3.10.1`, `pixtreme-infer>=0.37.0` and
-  `tensoracle>=3.1.0`. The host supplies the TensorRT runtime through apt.
+  `tensoracle>=3.2.1`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
   The `dev` dependency group installs `tensoracle[convert]`, PyTorch, and
@@ -541,8 +546,8 @@ recipe copies and needs no GitHub login.
 CUDA runtime/CRT comes from `cuda-toolkit/13.2.2` with `compiler=False`;
 TensorRT comes from `tensorrt/11.2.1.2`, with `headers_only=True` on Linux and
 `headers_only=False` on Windows, where MSVC also links its import library;
-tensoracle's SDK comes from `tensoracle/[>=3.1.0]` with `shared=True`, locked to
-3.1.0. It supplies `tensoracle::tensoracle` and `tensoracle::tensorrt`. Pixtreme
+tensoracle's SDK comes from `tensoracle/[>=3.2.1]` with `shared=True`, locked to
+3.2.1. It supplies `tensoracle::tensoracle` and `tensoracle::tensorrt`. Pixtreme
 is locked to 3.10.1 and pixtreme-infer to 0.37.0, both with
 `shared=True`.
 
@@ -775,13 +780,13 @@ RUNPATH. The installed CMake target still supplies tensoracle to SDK consumers.
 The sdist includes native sources, profiles, lock and license notices.
 `uv build --sdist` uses the same acquisition and export checks to add the locked
 `cuda-toolkit`, `tensorrt`, `tensoracle`, `pixtreme` and `pixtreme-infer` recipes
-under `ashiba-recipes/` in the archive. Each exported recipe includes its own MIT
-notice as `CONAN-RECIPES-LICENSE`. Creating an sdist needs no CMake. Each wheel or
+under `ashiba-recipes/<recipe>/recipe.tgz`. Each saved recipe archive includes its
+own MIT notice as `CONAN-RECIPES-LICENSE`. Creating an sdist needs no CMake. Each wheel or
 editable build prepares its dependencies once and passes Conan's CMake, Ninja and
 toolchain to scikit-build-core. Wheel builds do not modify `cpp/CMakeUserPresets.json`.
-A wheel build from the extracted archive exports the bundled recipes, checks every
-revision against the lock, and does not download any recipes or need a Git
-checkout. Exporting the bundled recipes needs no GitHub authentication; release
+A wheel build from the extracted archive verifies and restores the bundled recipes,
+checks every revision against the lock, and does not download any recipes or need a Git
+checkout. Restoring the bundled recipes needs no GitHub authentication; release
 binary restoration uses the host's authenticated `gh`. The archive includes the
 pinned binary tag, catalog SHA-256, importer commit and accepted baseline files. Public SDK and NVIDIA component downloads,
 ConanCenter dependencies and Python build dependencies still require network
@@ -906,7 +911,7 @@ Record the three SDK
 versions from `install-graph.json`, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
 Before release, install the final wheel with pixtreme 3.10.1, pixtreme-infer
-0.37.0 and tensoracle 3.1.0 (the declared minima), and run the SDK, named-creation and ELF tests.
+0.37.0 and tensoracle 3.2.1 (the declared minima), and run the SDK, named-creation and ELF tests.
 Also build from the sdist alone in a fresh build directory and Conan home, extracted
 outside any Git checkout, and perform the same wheel checks. The wheel's version must
 match the sdist.
@@ -923,7 +928,7 @@ A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
 The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.10.1]`,
-`pixtreme-infer/[>=0.37.0]` and `tensoracle/[>=3.1.0]` with `shared=True`, plus
+`pixtreme-infer/[>=0.37.0]` and `tensoracle/[>=3.2.1]` with `shared=True`, plus
 `tensorrt/11.2.1.2` with `headers_only=True` on Linux and `False` on Windows. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
 `catch2/3.16.1`. Builds use C++20 with GCC 14 on Linux and Visual Studio 2022
