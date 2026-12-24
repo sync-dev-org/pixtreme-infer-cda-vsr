@@ -484,7 +484,7 @@ consumers with the headers and libraries of these same majors.
 
 ## Dependencies
 
-- Runtime dependencies are `pixtreme>=3.10.2`, `pixtreme-infer>=0.37.0` and
+- Runtime dependencies are `pixtreme>=3.10.3`, `pixtreme-infer>=0.37.0` and
   `tensoracle>=3.2.1`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
@@ -548,7 +548,7 @@ TensorRT comes from `tensorrt/11.2.1.2`, with `headers_only=True` on Linux and
 `headers_only=False` on Windows, where MSVC also links its import library;
 tensoracle's SDK comes from `tensoracle/[>=3.2.1]` with `shared=True`, locked to
 3.2.1. It supplies `tensoracle::tensoracle` and `tensoracle::tensorrt`. Pixtreme
-is locked to 3.10.2 and pixtreme-infer to 0.37.0, both with
+is locked to 3.10.3 and pixtreme-infer to 0.37.0, both with
 `shared=True`.
 
 No OS-installed CUDA toolkit or TensorRT SDK is needed. CUDA headers are supplied
@@ -910,7 +910,7 @@ third-party libraries are built in the selected build environment.
 Record the three SDK
 versions from `install-graph.json`, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
-Before release, install the final wheel with pixtreme 3.10.2, pixtreme-infer
+Before release, install the final wheel with pixtreme 3.10.3, pixtreme-infer
 0.37.0 and tensoracle 3.2.1 (the declared minima), and run the SDK, named-creation and ELF tests.
 Also build from the sdist alone in a fresh build directory and Conan home, extracted
 outside any Git checkout, and perform the same wheel checks. The wheel's version must
@@ -927,7 +927,7 @@ and never invokes Conan. For a development checkout, run `ashiba prepare` with t
 A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
-The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.10.2]`,
+The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.10.3]`,
 `pixtreme-infer/[>=0.37.0]` and `tensoracle/[>=3.2.1]` with `shared=True`, plus
 `tensorrt/11.2.1.2` with `headers_only=True` on Linux and `False` on Windows. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
