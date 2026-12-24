@@ -1144,4 +1144,4 @@ through Conan from the public Release archives described above.
 
 The module is licensed under the [MIT License](LICENSE). The native wheel also
 contains compiled code from TensorRT headers (Apache-2.0) and the CUDA runtime. Their complete license notices are included in
-`dist-info/licenses/`; the wheel declares `MIT AND BSD-3-Clause AND Apache-2.0`.
+`dist-info/licenses/`; the wheel declares `MIT AND Apache-2.0`.
