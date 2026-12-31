@@ -329,7 +329,7 @@ The module SDK does not include TensorRT.
 
 ### Create by module name
 
-With pixtreme-infer 0.37.0 or newer, C and C++ programs can create CDA-VSR by
+With pixtreme-infer 0.38.0 or newer, C and C++ programs can create CDA-VSR by
 the module name `cda_vsr`, using only the core header and linking
 `pixtreme_infer::pixtreme_infer`. Install this module's wheel alongside core.
 The core finds `cda_vsr/lib/libpixtreme_infer_cda_vsr_entry.so` relative to its
@@ -491,8 +491,8 @@ consumers with the headers and libraries of these same majors.
 
 ## Dependencies
 
-- Runtime dependencies are `pixtreme>=3.12.0`, `pixtreme-infer>=0.37.0` and
-  `tensoracle>=3.8.0`. The host supplies the TensorRT runtime through apt.
+- Runtime dependencies are `pixtreme>=3.14.2`, `pixtreme-infer>=0.38.0` and
+  `tensoracle>=3.10.0`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
   The `dev` dependency group installs `tensoracle[convert]`, PyTorch, and
@@ -553,9 +553,9 @@ recipe copies and needs no GitHub login.
 CUDA runtime/CRT comes from `cuda-toolkit/13.2.2` with `compiler=False`;
 TensorRT comes from `tensorrt/11.2.1.2`, with `headers_only=True` on Linux and
 `headers_only=False` on Windows, where MSVC also links its import library;
-tensoracle's SDK comes from `tensoracle/[>=3.8.0]` with `shared=True`, locked to
-3.8.0. It supplies `tensoracle::tensoracle` and `tensoracle::tensorrt`. Pixtreme
-is locked to 3.12.0 and pixtreme-infer to 0.37.0, both with
+tensoracle's SDK comes from `tensoracle/[>=3.10.0]` with `shared=True`, locked to
+3.10.0. It supplies `tensoracle::tensoracle` and `tensoracle::tensorrt`. Pixtreme
+is locked to 3.14.2 and pixtreme-infer to 0.38.0, both with
 `shared=True`.
 
 No OS-installed CUDA toolkit or TensorRT SDK is needed. CUDA headers are supplied
@@ -737,20 +737,20 @@ set CUDA_VISIBLE_DEVICES=-1
 set TENSORRT_ROOT=%CD%\python\.venv\Lib\site-packages\tensorrt_libs
 set PATH=%TENSORRT_ROOT%;%PATH%
 python\.venv\Scripts\ashiba.exe prepare python\pyproject.toml --purpose cpp --remote-binaries
-if errorlevel 1 exit /b 1
+if %errorlevel% neq 0 exit /b 1
 call build\cpp\conanbuild.bat
-if errorlevel 1 exit /b 1
+if %errorlevel% neq 0 exit /b 1
 cd cpp
 cmake --preset conan-release
-if errorlevel 1 exit /b 1
+if %errorlevel% neq 0 exit /b 1
 cmake --build --preset conan-release --parallel 8
-if errorlevel 1 exit /b 1
+if %errorlevel% neq 0 exit /b 1
 ctest --test-dir ..\build\cpp --output-on-failure -LE gpu
-if errorlevel 1 exit /b 1
+if %errorlevel% neq 0 exit /b 1
 cd ..\python
 set SKBUILD_BUILD_TOOL_ARGS=-j8
 uv build --wheel --python .venv\Scripts\python.exe
-if errorlevel 1 exit /b 1
+if %errorlevel% neq 0 exit /b 1
 ```
 
 On Windows the consumer's TensorRT package also provides `nvinfer_11.lib`, and its
@@ -868,7 +868,7 @@ setlocal
 set "cda_root=%CD%"
 set "cda_work=%cda_root%\build\release-X.Y.Z-windows"
 mkdir "%cda_work%"
-if errorlevel 1 exit /b 1
+if %errorlevel% neq 0 exit /b 1
 set "CUDA_VISIBLE_DEVICES=-1"
 set "ASHIBA_MODE=release"
 set "ASHIBA_STAGE=all"
@@ -887,7 +887,7 @@ set "CMAKE_BUILD_PARALLEL_LEVEL=8"
 set "TENSORRT_ROOT="
 cd /d "%cda_root%\python"
 uv build --python 3.12 --wheel --out-dir "%cda_work%\wheel"
-if errorlevel 1 exit /b 1
+if %errorlevel% neq 0 exit /b 1
 endlocal
 ```
 
@@ -917,8 +917,8 @@ third-party libraries are built in the selected build environment.
 Record the three SDK
 versions from `install-graph.json`, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
-Before release, install the final wheel with pixtreme 3.12.0, pixtreme-infer
-0.37.0 and tensoracle 3.8.0 (the declared minima), and run the SDK, named-creation and ELF tests.
+Before release, install the final wheel with pixtreme 3.14.2, pixtreme-infer
+0.38.0 and tensoracle 3.10.0 (the declared minima), and run the SDK, named-creation and ELF tests.
 Also build from the sdist alone in a fresh build directory and Conan home, extracted
 outside any Git checkout, and perform the same wheel checks. The wheel's version must
 match the sdist.
@@ -934,8 +934,8 @@ and never invokes Conan. For a development checkout, run `ashiba prepare` with t
 A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
-The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.12.0]`,
-`pixtreme-infer/[>=0.37.0]` and `tensoracle/[>=3.8.0]` with `shared=True`, plus
+The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.14.2]`,
+`pixtreme-infer/[>=0.38.0]` and `tensoracle/[>=3.10.0]` with `shared=True`, plus
 `tensorrt/11.2.1.2` with `headers_only=True` on Linux and `False` on Windows. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
 `catch2/3.16.1`. Builds use C++20 with GCC 14 on Linux and Visual Studio 2022
