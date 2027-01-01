@@ -491,8 +491,8 @@ consumers with the headers and libraries of these same majors.
 
 ## Dependencies
 
-- Runtime dependencies are `pixtreme>=3.16.0`, `pixtreme-infer>=0.39.4` and
-  `tensoracle>=3.10.0`. The host supplies the TensorRT runtime through apt.
+- Runtime dependencies are `pixtreme>=3.16.1`, `pixtreme-infer>=0.39.4` and
+  `tensoracle>=3.11.0`. The host supplies the TensorRT runtime through apt.
   The module does not rely on core extras.
 - Development and tests use the published `pixtreme-infer` distribution from PyPI.
   The `dev` dependency group installs `tensoracle[convert]`, PyTorch, and
@@ -553,9 +553,9 @@ recipe copies and needs no GitHub login.
 CUDA runtime/CRT comes from `cuda-toolkit/13.2.2` with `compiler=False`;
 TensorRT comes from `tensorrt/11.2.1.2`, with `headers_only=True` on Linux and
 `headers_only=False` on Windows, where MSVC also links its import library;
-tensoracle's SDK comes from `tensoracle/[>=3.10.0]` with `shared=True`, locked to
-3.10.0. It supplies `tensoracle::tensoracle` and `tensoracle::tensorrt`. Pixtreme
-is locked to 3.16.0 and pixtreme-infer to 0.39.4, both with
+tensoracle's SDK comes from `tensoracle/[>=3.11.0]` with `shared=True`, locked to
+3.11.0. It supplies `tensoracle::tensoracle` and `tensoracle::tensorrt`. Pixtreme
+is locked to 3.16.1 and pixtreme-infer to 0.39.4, both with
 `shared=True`.
 
 No OS-installed CUDA toolkit or TensorRT SDK is needed. CUDA headers are supplied
@@ -917,8 +917,8 @@ third-party libraries are built in the selected build environment.
 Record the three SDK
 versions from `install-graph.json`, together with the wheel's runtime
 minimum versions. Each minimum must be at least the SDK version used to build.
-Before release, install the final wheel with pixtreme 3.16.0, pixtreme-infer
-0.39.4 and tensoracle 3.10.0 (the declared minima), and run the SDK, named-creation and ELF tests.
+Before release, install the final wheel with pixtreme 3.16.1, pixtreme-infer
+0.39.4 and tensoracle 3.11.0 (the declared minima), and run the SDK, named-creation and ELF tests.
 Also build from the sdist alone in a fresh build directory and Conan home, extracted
 outside any Git checkout, and perform the same wheel checks. The wheel's version must
 match the sdist.
@@ -934,8 +934,8 @@ and never invokes Conan. For a development checkout, run `ashiba prepare` with t
 A `conan create`, `FetchContent` or `add_subdirectory` caller owns dependency
 installation and declares the required packages and tools in its own recipe and profiles.
 
-The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.16.0]`,
-`pixtreme-infer/[>=0.39.4]` and `tensoracle/[>=3.10.0]` with `shared=True`, plus
+The build inputs in `cpp/conanfile.py` are `pixtreme/[>=3.16.1]`,
+`pixtreme-infer/[>=0.39.4]` and `tensoracle/[>=3.11.0]` with `shared=True`, plus
 `tensorrt/11.2.1.2` with `headers_only=True` on Linux and `False` on Windows. The build tool requirement
 is `cuda-toolkit/13.2.2` with `compiler=False`; enabling tests also requires
 `catch2/3.16.1`. Builds use C++20 with GCC 14 on Linux and Visual Studio 2022
